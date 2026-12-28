@@ -1,6 +1,6 @@
 {
   "name": "zapny-button-card",
-  "version": "7.1.1",
+  "version": "1.0.0",
   "description": "Button card for lovelace",
   "main": "dist/zapny-button-card.js",
   "type": "module",

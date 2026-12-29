@@ -3,6 +3,7 @@ import { customElement, property, state } from 'lit/decorators.js';
 import { parse as yamlParse, stringify as yamlStringify } from 'yaml';
 import { fireEvent } from '../common/fire-event';
 import { makeLocalize } from './localize';
+import { fieldStyles } from './fields';
 import './styles-editor';
 
 // Keys that have a dedicated visual control. Everything else lands in the "Advanced (YAML)" panel.
@@ -186,8 +187,7 @@ export class ZapnyButtonCardEditor extends LitElement {
 
   protected render(): TemplateResult {
     if (!this.hass) return html``;
-    if (!this._loaded)
-      return html`<div class="loading"><ha-circular-progress indeterminate></ha-circular-progress></div>`;
+    if (!this._loaded) return html`<div class="loading">…</div>`;
     const l = this._l;
     return html`
       <div class="brand">
@@ -407,13 +407,18 @@ export class ZapnyButtonCardEditor extends LitElement {
                   this._updateState(idx, { operator: e.detail.value === '==' ? undefined : e.detail.value });
                 }}
               ></ha-selector>
-              <ha-textfield
-                .label=${l('states.value')}
-                .value=${s.value === undefined ? '' : String(s.value)}
-                ?disabled=${s.operator === 'default'}
-                @change=${(e: Event) =>
-                  this._updateState(idx, { value: this._valueFromText((e.target as HTMLInputElement).value, s.value) })}
-              ></ha-textfield>
+              <label class="field">
+                <span>${l('states.value')}</span>
+                <input
+                  type="text"
+                  .value=${s.value === undefined ? '' : String(s.value)}
+                  ?disabled=${s.operator === 'default'}
+                  @change=${(e: Event) =>
+                    this._updateState(idx, {
+                      value: this._valueFromText((e.target as HTMLInputElement).value, s.value),
+                    })}
+                />
+              </label>
             </div>
             <div class="sub">${l('states.overrides')}</div>
             <ha-form
@@ -454,7 +459,7 @@ export class ZapnyButtonCardEditor extends LitElement {
           </ha-expansion-panel>
         `;
       })}
-      <mwc-button @click=${() => this._setStates([...states, { value: '' }])}>${l('states.add')}</mwc-button>
+      <button class="add-btn" @click=${() => this._setStates([...states, { value: '' }])}>+ ${l('states.add')}</button>
     `;
   }
 
@@ -517,75 +522,78 @@ export class ZapnyButtonCardEditor extends LitElement {
     }
   }
 
-  static styles = css`
-    :host {
-      display: block;
-    }
-    ha-expansion-panel {
-      display: block;
-      margin-bottom: 8px;
-    }
-    ha-expansion-panel > * {
-      margin-top: 8px;
-    }
-    .hint {
-      color: var(--secondary-text-color);
-      font-size: 12px;
-      margin: 8px 0;
-    }
-    .special {
-      border-left: 3px solid var(--warning-color, orange);
-      padding: 4px 8px;
-      margin: 8px 0;
-      font-size: 13px;
-      color: var(--secondary-text-color);
-    }
-    .error {
-      color: var(--error-color, red);
-      font-size: 13px;
-    }
-    .sub {
-      font-weight: 500;
-      margin: 12px 0 4px;
-    }
-    .grid2 {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      align-items: center;
-    }
-    .state-actions {
-      display: flex;
-      justify-content: flex-end;
-    }
-    textarea.yaml {
-      width: 100%;
-      box-sizing: border-box;
-      min-height: 140px;
-      font-family: var(--code-font-family, monospace);
-      font-size: 13px;
-      background: var(--code-editor-background-color, var(--card-background-color));
-      color: var(--primary-text-color);
-      border: 1px solid var(--divider-color);
-      border-radius: 4px;
-      padding: 8px;
-      resize: vertical;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-weight: 500;
-      margin: 0 0 12px;
-      padding-bottom: 8px;
-      border-bottom: 2px solid #ffb400;
-    }
-    .loading {
-      display: flex;
-      justify-content: center;
-      padding: 24px;
-    }
-  `;
+  static styles = [
+    fieldStyles,
+    css`
+      :host {
+        display: block;
+      }
+      ha-expansion-panel {
+        display: block;
+        margin-bottom: 8px;
+      }
+      ha-expansion-panel > * {
+        margin-top: 8px;
+      }
+      .hint {
+        color: var(--secondary-text-color);
+        font-size: 12px;
+        margin: 8px 0;
+      }
+      .special {
+        border-left: 3px solid var(--warning-color, orange);
+        padding: 4px 8px;
+        margin: 8px 0;
+        font-size: 13px;
+        color: var(--secondary-text-color);
+      }
+      .error {
+        color: var(--error-color, red);
+        font-size: 13px;
+      }
+      .sub {
+        font-weight: 500;
+        margin: 12px 0 4px;
+      }
+      .grid2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        align-items: center;
+      }
+      .state-actions {
+        display: flex;
+        justify-content: flex-end;
+      }
+      textarea.yaml {
+        width: 100%;
+        box-sizing: border-box;
+        min-height: 140px;
+        font-family: var(--code-font-family, monospace);
+        font-size: 13px;
+        background: var(--code-editor-background-color, var(--card-background-color));
+        color: var(--primary-text-color);
+        border: 1px solid var(--divider-color);
+        border-radius: 4px;
+        padding: 8px;
+        resize: vertical;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 500;
+        margin: 0 0 12px;
+        padding-bottom: 8px;
+        border-bottom: 2px solid #ffb400;
+      }
+      .loading {
+        display: flex;
+        justify-content: center;
+        padding: 24px;
+      }
+    `,
+  ];
 }
 
 declare global {

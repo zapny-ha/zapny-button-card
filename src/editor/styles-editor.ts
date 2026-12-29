@@ -1,6 +1,7 @@
 import { LitElement, html, css, nothing, TemplateResult } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { fireEvent } from '../common/fire-event';
+import { fieldStyles } from './fields';
 
 export const STYLE_TARGETS = [
   'card',
@@ -96,50 +97,59 @@ export class ZapnyStylesEditor extends LitElement {
 
   private _valueToText(v: unknown): string {
     if (v === undefined || v === null) return '';
-    return isScalar(v) ? String(v) : JSON.stringify(v);
+    if (isScalar(v)) return String(v);
+    // [ "blink 3s linear infinite" ] is shown as plain text and written back as a one-item list
+    if (Array.isArray(v) && v.length === 1 && isScalar(v[0])) return String(v[0]);
+    return JSON.stringify(v);
   }
 
   private _textToValue(text: string, orig: unknown): unknown {
-    if (!isScalar(orig) && orig !== undefined && orig !== '') {
-      try {
-        return JSON.parse(text);
-      } catch {
-        return text;
-      }
+    if (Array.isArray(orig) && orig.length === 1 && isScalar(orig[0])) {
+      return text.trim().startsWith('[') ? this._tryJson(text) : [text];
     }
+    if (!isScalar(orig) && orig !== undefined && orig !== '') return this._tryJson(text);
     return text;
+  }
+
+  private _tryJson(text: string): unknown {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
   }
 
   private _renderRow(target: string, row: Record<string, unknown>, idx: number): TemplateResult {
     const key = Object.keys(row)[0] ?? '';
     const value = row[key];
-    const complex = !isScalar(value) && value !== undefined;
+    const complex = !isScalar(value) && value !== undefined && this._valueToText(value) === JSON.stringify(value);
     const isTemplate = typeof value === 'string' && (value.includes('[[[') || value.includes('\n'));
     return html`
       <div class="row">
-        <ha-textfield
-          class="prop"
-          .label=${this.localize('styles.property')}
-          .value=${key}
-          @change=${(e: Event) => this._updateRow(target, idx, (e.target as HTMLInputElement).value.trim(), value)}
-        ></ha-textfield>
-        ${isTemplate
-          ? html`<ha-textarea
-              class="val"
-              .label=${this.localize('styles.value')}
-              .value=${this._valueToText(value)}
-              autogrow
-              @change=${(e: Event) => this._updateRow(target, idx, key, (e.target as HTMLInputElement).value)}
-            ></ha-textarea>`
-          : html`<ha-textfield
-              class="val"
-              .label=${this.localize('styles.value')}
-              .value=${this._valueToText(value)}
-              .helper=${complex ? this.localize('styles.complex') : ''}
-              .helperPersistent=${complex}
-              @change=${(e: Event) =>
-                this._updateRow(target, idx, key, this._textToValue((e.target as HTMLInputElement).value, value))}
-            ></ha-textfield>`}
+        <label class="field prop">
+          <span>${this.localize('styles.property')}</span>
+          <input
+            type="text"
+            .value=${key}
+            @change=${(e: Event) => this._updateRow(target, idx, (e.target as HTMLInputElement).value.trim(), value)}
+          />
+        </label>
+        <label class="field val">
+          <span>${this.localize('styles.value')}</span>
+          ${isTemplate
+            ? html`<textarea
+                rows="4"
+                .value=${this._valueToText(value)}
+                @change=${(e: Event) => this._updateRow(target, idx, key, (e.target as HTMLTextAreaElement).value)}
+              ></textarea>`
+            : html`<input
+                type="text"
+                .value=${this._valueToText(value)}
+                @change=${(e: Event) =>
+                  this._updateRow(target, idx, key, this._textToValue((e.target as HTMLInputElement).value, value))}
+              />`}
+          ${complex ? html`<span class="note">${this.localize('styles.complex')}</span>` : nothing}
+        </label>
         <ha-icon-button
           class="del"
           .path=${'M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z'}
@@ -189,47 +199,51 @@ export class ZapnyStylesEditor extends LitElement {
     `;
   }
 
-  static styles = css`
-    :host {
-      display: block;
-    }
-    ha-expansion-panel {
-      margin-bottom: 8px;
-      display: block;
-    }
-    .row {
-      display: flex;
-      gap: 8px;
-      align-items: flex-start;
-      margin: 8px 0;
-    }
-    .prop {
-      flex: 0 0 38%;
-    }
-    .val {
-      flex: 1;
-      min-width: 0;
-    }
-    .del {
-      flex: 0 0 auto;
-      color: var(--secondary-text-color);
-    }
-    .hint,
-    .empty {
-      color: var(--secondary-text-color);
-      font-size: 12px;
-      margin: 4px 0 8px;
-    }
-    select.add {
-      margin: 8px 0;
-      padding: 8px;
-      border-radius: 4px;
-      background: var(--card-background-color);
-      color: var(--primary-text-color);
-      border: 1px solid var(--divider-color);
-      max-width: 100%;
-    }
-  `;
+  static styles = [
+    fieldStyles,
+    css`
+      :host {
+        display: block;
+      }
+      ha-expansion-panel {
+        margin-bottom: 8px;
+        display: block;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        margin: 8px 0;
+      }
+      .prop {
+        flex: 0 0 38%;
+      }
+      .val {
+        flex: 1;
+        min-width: 0;
+      }
+      .del {
+        flex: 0 0 auto;
+        margin-top: 14px;
+        color: var(--secondary-text-color);
+      }
+      .hint,
+      .empty {
+        color: var(--secondary-text-color);
+        font-size: 12px;
+        margin: 4px 0 8px;
+      }
+      select.add {
+        margin: 8px 0;
+        padding: 8px;
+        border-radius: 4px;
+        background: var(--card-background-color);
+        color: var(--primary-text-color);
+        border: 1px solid var(--divider-color);
+        max-width: 100%;
+      }
+    `,
+  ];
 }
 
 declare global {

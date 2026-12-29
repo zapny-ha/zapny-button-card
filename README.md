@@ -24,6 +24,17 @@ type: custom:zapny-button-card    # after
 
 ## Visual editor
 
+The editor opens in the **Simple** mode, which covers everyday settings without CSS or templates:
+
+- **What the card shows**: entity, icon, name, state and label. The label is your own text, or the value of any entity or attribute with a unit.
+- **Look**: layout, shape, colors, sizes, rounded corners, padding and opacity
+- **Tap and hold**
+- **Changes by state**: icon and background color, animation or a different icon for a given state
+
+Settings made elsewhere are kept, and the editor tells you how many there are.
+
+The **Advanced** mode has everything else. The editor remembers the mode you used last.
+
 - **Basic**: entity, name, icon, label, state text, units, picture, tooltip
 - **Display**: layout, color, size, aspect ratio and the `show_*` options
 - **Actions**: tap, hold, double tap, press and release, for the card and for the icon. Every action can also be edited as YAML, for example `javascript`, `multi-actions`, `toast`, `confirmation` or `haptic`.

@@ -1,5 +1,7 @@
-import { css, html, nothing, TemplateResult } from 'lit';
-import { live } from 'lit/directives/live.js';
+import { css, html, noChange, nothing, TemplateResult } from 'lit';
+import { setCommittedValue } from 'lit/directive-helpers.js';
+import { AsyncDirective, directive } from 'lit/async-directive.js';
+import { PropertyPart } from 'lit/directive.js';
 
 export type Localize = (key: string) => string;
 
@@ -31,7 +33,91 @@ export function keepType(text: string, orig: unknown): unknown {
   return typeof orig === 'number' && text.trim() !== '' && !isNaN(Number(text)) ? Number(text) : text;
 }
 
+/**
+ * Like live(), but leaves the control alone while the user is changing it. HA re-renders the editor with
+ * every state update, which would otherwise reset an open color picker, a dragged slider or a half-typed text.
+ */
+class DraftDirective extends AsyncDirective {
+  private _element?: HTMLInputElement;
+
+  private _editing = false;
+
+  private _track = (e: Event): void => {
+    this._editing = e.type === 'input';
+  };
+
+  render(value: string): unknown {
+    return value;
+  }
+
+  update(part: PropertyPart, [value]: [string]): unknown {
+    if (!this._element) {
+      this._element = part.element as HTMLInputElement;
+      this._listen(true);
+    }
+    if (this._editing || this._element.value === value) return noChange;
+    setCommittedValue(part);
+    return value;
+  }
+
+  private _listen(on: boolean): void {
+    for (const type of ['input', 'change', 'blur']) {
+      if (on) this._element!.addEventListener(type, this._track, true);
+      else this._element!.removeEventListener(type, this._track, true);
+    }
+  }
+
+  protected disconnected(): void {
+    this._editing = false;
+    this._listen(false);
+  }
+
+  protected reconnected(): void {
+    this._listen(true);
+  }
+}
+export const draft = directive(DraftDirective);
+
+const frames = new WeakMap<EventTarget, number>();
+
+/**
+ * For both @input and @change of color pickers and sliders: the choice is applied while it is being made,
+ * at most once per frame, so nothing has to be confirmed.
+ */
+export function commitLive(e: Event, commit: (value: string) => void): void {
+  const input = e.target as HTMLInputElement;
+  cancelAnimationFrame(frames.get(input) ?? 0);
+  if (e.type === 'change') commit(input.value);
+  else
+    frames.set(
+      input,
+      requestAnimationFrame(() => commit(input.value)),
+    );
+}
+
+/** Shown by an empty color picker. An unusual gray, because the browser does not report picking the same color. */
+export const NO_COLOR = '#818283';
+
 const eventValue = (e: Event): string => (e.target as HTMLInputElement | HTMLTextAreaElement).value;
+
+const isCode = (text: string): boolean => isTemplate(text) || text.includes('\n');
+
+/** Handlers from the moment the typing started: they know the original value and its type. */
+const typing = new WeakMap<EventTarget, (text: string) => void>();
+
+function commitText(e: Event, onChange: (text: string) => void, shown: string): void {
+  const el = e.target!;
+  const text = eventValue(e);
+  const commit = typing.get(el) ?? onChange;
+  if (e.type === 'change') {
+    typing.delete(el);
+    commit(text);
+    return;
+  }
+  typing.set(el, commit);
+  // switching between one line and code replaces the control, that has to wait until the user leaves it
+  if (isCode(text) === isCode(shown)) commit(text);
+}
 
 export interface TextOptions {
   list?: string;
@@ -47,15 +133,17 @@ export interface TextOptions {
  */
 export function renderText(value: unknown, onChange: (text: string) => void, o: TextOptions = {}): TemplateResult {
   const text = value === undefined || value === null ? '' : String(value);
-  if (o.multiline || isTemplate(text) || text.includes('\n')) {
+  const commit = (e: Event): void => commitText(e, onChange, text);
+  if (o.multiline || isCode(text)) {
     return html`<textarea
       class="code"
       spellcheck="false"
       aria-label=${o.label ?? nothing}
       placeholder=${o.placeholder ?? nothing}
       rows=${Math.min(16, Math.max(3, text.split('\n').length + 1))}
-      .value=${live(text)}
-      @change=${(e: Event) => onChange(eventValue(e))}
+      .value=${draft(text)}
+      @input=${commit}
+      @change=${commit}
     ></textarea>`;
   }
   return html`<input
@@ -66,8 +154,9 @@ export function renderText(value: unknown, onChange: (text: string) => void, o: 
     list=${o.list ?? nothing}
     placeholder=${o.placeholder ?? nothing}
     ?disabled=${o.disabled}
-    .value=${live(text)}
-    @change=${(e: Event) => onChange(eventValue(e))}
+    .value=${draft(text)}
+    @input=${commit}
+    @change=${commit}
   />`;
 }
 

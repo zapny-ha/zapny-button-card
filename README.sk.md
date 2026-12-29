@@ -24,6 +24,17 @@ type: custom:zapny-button-card    # teraz
 
 ## Vizuálny editor
 
+Editor sa otvorí v režime **Jednoduché**, ktorý pokrýva bežné nastavenia bez CSS a šablón:
+
+- **Čo karta zobrazuje**: entita, ikona, názov, stav a popisok. Popisok je vlastný text alebo hodnota ľubovoľnej entity či atribútu s jednotkou.
+- **Vzhľad**: rozloženie, tvar, farby, veľkosti, zaoblenie rohov, vnútorný okraj a viditeľnosť
+- **Ťuknutie a podržanie**
+- **Zmeny podľa stavu**: farba ikony a pozadia, animácia alebo iná ikona pre daný stav
+
+Nastavenia urobené inde ostanú zachované a editor ukáže, koľko ich je.
+
+Režim **Pokročilé** obsahuje všetko ostatné. Editor si pamätá naposledy použitý režim.
+
 - **Základ**: entita, názov, ikona, popisok, text stavu, jednotky, obrázok, bublinová nápoveda
 - **Zobrazenie**: rozloženie, farba, veľkosť, pomer strán a voľby `show_*`
 - **Akcie**: ťuknutie, podržanie, dvojité ťuknutie, stlačenie a uvoľnenie pre kartu aj ikonu. Každú akciu možno upraviť aj ako YAML, napríklad `javascript`, `multi-actions`, `toast`, `confirmation` alebo `haptic`.

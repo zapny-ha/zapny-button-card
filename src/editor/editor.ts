@@ -12,6 +12,7 @@ import {
   renderJsButton,
   renderText,
 } from './fields';
+import './simple-editor';
 import './styles-editor';
 import './yaml-field';
 
@@ -133,6 +134,15 @@ function fits(key: string, value: unknown): boolean {
   }
 }
 
+const MODE_KEY = 'zapny-button-card-editor-mode';
+function storedMode(): boolean {
+  try {
+    return localStorage.getItem(MODE_KEY) === 'advanced';
+  } catch {
+    return false;
+  }
+}
+
 /** Loads HA's lazily loaded selectors. */
 let haLoaded: Promise<void> | undefined;
 function loadHaComponents(): Promise<void> {
@@ -160,6 +170,9 @@ export class ZapnyButtonCardEditor extends LitElement {
 
   @state() private _loaded = false;
 
+  /** The simple mode is the default, the choice is remembered in the browser. */
+  @state() private _advancedMode = storedMode();
+
   /** Actions switched to YAML by the user. */
   @state() private _yamlActions: string[] = [];
 
@@ -181,6 +194,15 @@ export class ZapnyButtonCardEditor extends LitElement {
     if (lang !== this._lang) {
       this._lang = lang;
       this._l = makeLocalize(lang);
+    }
+  }
+
+  private _setMode(advanced: boolean): void {
+    this._advancedMode = advanced;
+    try {
+      localStorage.setItem(MODE_KEY, advanced ? 'advanced' : 'simple');
+    } catch {
+      /* not remembered */
     }
   }
 
@@ -301,9 +323,6 @@ export class ZapnyButtonCardEditor extends LitElement {
   protected render(): TemplateResult {
     if (!this.hass || !this._loaded) return html``;
     const l = this._l;
-    const states = this._statesOk(this._config.state) ? (this._config.state || []).length : 0;
-    const advanced = this._advanced;
-    const count = Object.keys(advanced).length;
     return html`
       <div class="brand">
         <svg viewBox="0 0 256 256" width="28" height="28" aria-hidden="true">
@@ -321,8 +340,41 @@ export class ZapnyButtonCardEditor extends LitElement {
           <path d="M54 214H202" stroke="#14B8A6" stroke-width="12" stroke-linecap="round" />
           <circle cx="98" cy="214" r="15" fill="#F8FAFC" stroke="#0F1B2D" stroke-width="7" />
         </svg>
-        <span>Zapny Button Card</span>
+        <span class="title">Zapny Button Card</span>
+        <div class="modes" role="group" aria-label=${l('mode')}>
+          ${[false, true].map(
+            (m) =>
+              html`<button
+                type="button"
+                aria-pressed=${m === this._advancedMode ? 'true' : 'false'}
+                @click=${() => this._setMode(m)}
+              >
+                ${l(m ? 'mode.advanced' : 'mode.simple')}
+              </button>`,
+          )}
+        </div>
       </div>
+      ${this._advancedMode
+        ? this._renderAdvanced()
+        : html`<zapny-simple-editor
+            .hass=${this.hass}
+            .config=${this._config}
+            .localize=${l}
+            @zapny-advanced=${() => this._setMode(true)}
+            @value-changed=${(e: CustomEvent) => {
+              e.stopPropagation();
+              this._commit(e.detail.value);
+            }}
+          ></zapny-simple-editor>`}
+    `;
+  }
+
+  private _renderAdvanced(): TemplateResult {
+    const l = this._l;
+    const states = this._statesOk(this._config.state) ? (this._config.state || []).length : 0;
+    const advanced = this._advanced;
+    const count = Object.keys(advanced).length;
+    return html`
       <ha-expansion-panel outlined expanded .header=${l('tab.basic')}>
         ${this._fields(BASIC)}
         <div class="hint">${l('template_hint')}</div>
@@ -606,6 +658,29 @@ export class ZapnyButtonCardEditor extends LitElement {
         margin: 0 0 12px;
         padding-bottom: 8px;
         border-bottom: 2px solid #ffb400;
+      }
+      .title {
+        flex: 1;
+      }
+      .modes {
+        display: flex;
+        padding: 2px;
+        border-radius: 8px;
+        background: var(--secondary-background-color);
+      }
+      .modes button {
+        padding: 5px 12px;
+        font: inherit;
+        font-size: 13px;
+        color: var(--secondary-text-color);
+        background: none;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      .modes button[aria-pressed='true'] {
+        color: #0f1b2d;
+        background: #ffb400;
       }
     `,
   ];

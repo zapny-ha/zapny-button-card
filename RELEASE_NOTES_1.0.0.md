@@ -1,6 +1,6 @@
 # zapny-button-card 1.0.0
 
-Prvé vydanie: fork button-card 7.1.1 s vizuálnym editorom (Základ, Zobrazenie, Akcie, Štýly, Stavy, Pokročilé YAML).
-Existujúce konfigurácie fungujú po zmene `type: custom:button-card` na `type: custom:zapny-button-card`.
+First release: a fork of button-card 7.1.1 with a visual editor (Basic, Display, Actions, Styles, States, Advanced YAML).
+Existing configurations work after changing `type: custom:button-card` to `type: custom:zapny-button-card`.
 
-Inštalácia cez HACS (Custom repository, typ Dashboard) alebo ručne: skopíruj `zapny-button-card.js` do `/config/www/` a pridaj resource `/local/zapny-button-card.js` (JavaScript Module).
+Install through HACS (Custom repository, type Dashboard) or manually: copy `zapny-button-card.js` to `/config/www/` and add the resource `/local/zapny-button-card.js` (JavaScript Module).

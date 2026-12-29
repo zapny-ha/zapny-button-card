@@ -188,7 +188,7 @@ function fetchUrlTemplates(templateUrl: string): Promise<any> {
   type: 'zapny-button-card',
   name: 'Zapny Button Card',
   preview: false,
-  description: 'Button card s vizuálnym editorom, kompatibilná s custom:button-card',
+  description: 'Button card with a visual editor, compatible with custom:button-card',
 });
 
 declare global {

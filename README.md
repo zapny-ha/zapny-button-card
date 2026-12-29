@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo-light.svg" width="128" alt="zapny-button-card logo">
+  </picture>
+</p>
+
 # zapny-button-card
 
 Používateľsky prívetivá verzia [custom-cards/button-card](https://github.com/custom-cards/button-card) s **plnohodnotným vizuálnym editorom** (pôvodná karta sa dá nastavovať iba cez YAML).

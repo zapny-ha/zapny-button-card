@@ -190,6 +190,24 @@ export class ZapnyButtonCardEditor extends LitElement {
       return html`<div class="loading"><ha-circular-progress indeterminate></ha-circular-progress></div>`;
     const l = this._l;
     return html`
+      <div class="brand">
+        <svg viewBox="0 0 256 256" width="28" height="28" aria-hidden="true">
+          <rect x="44" y="24" width="168" height="112" rx="36" fill="#FFB400" />
+          <path
+            d="M145.5 59.1 A27.3 27.3 0 1 1 110.5 59.1"
+            fill="none"
+            stroke="#0F1B2D"
+            stroke-width="11.55"
+            stroke-linecap="round"
+          />
+          <path d="M128 48.5 V75.8" stroke="#0F1B2D" stroke-width="11.55" stroke-linecap="round" />
+          <path d="M54 176H202" stroke="#14B8A6" stroke-width="12" stroke-linecap="round" />
+          <circle cx="156" cy="176" r="15" fill="#F8FAFC" stroke="#0F1B2D" stroke-width="7" />
+          <path d="M54 214H202" stroke="#14B8A6" stroke-width="12" stroke-linecap="round" />
+          <circle cx="98" cy="214" r="15" fill="#F8FAFC" stroke="#0F1B2D" stroke-width="7" />
+        </svg>
+        <span>Zapny Button Card</span>
+      </div>
       <ha-expansion-panel outlined expanded .header=${l('tab.basic')}>${this._renderBasic()}</ha-expansion-panel>
       <ha-expansion-panel outlined .header=${l('tab.display')}>${this._renderDisplay()}</ha-expansion-panel>
       <ha-expansion-panel outlined .header=${l('tab.actions')}>${this._renderActions()}</ha-expansion-panel>
@@ -552,6 +570,15 @@ export class ZapnyButtonCardEditor extends LitElement {
       border-radius: 4px;
       padding: 8px;
       resize: vertical;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 500;
+      margin: 0 0 12px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid #ffb400;
     }
     .loading {
       display: flex;

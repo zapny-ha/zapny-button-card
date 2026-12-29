@@ -1,6 +1,5 @@
 import { LitElement, html, css, nothing, TemplateResult } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import { live } from 'lit/directives/live.js';
 import { fireEvent } from '../common/fire-event';
 import { STYLE_TARGETS, allCssProps, checkCss, groupsFor, isColorProp, toHex, valuesFor } from './css-data';
 import {
@@ -12,6 +11,9 @@ import {
   keepType,
   renderJsButton,
   renderText,
+  NO_COLOR,
+  commitLive,
+  draft,
 } from './fields';
 
 type StylesObj = Record<string, any>;
@@ -120,6 +122,7 @@ export class ZapnyStylesEditor extends LitElement {
     const text = this._toText(row.value);
     const template = isTemplate(text);
     const set = (v: unknown): void => this._update(target, row, [row.key, v]);
+    const pick = (e: Event): void => commitLive(e, (v) => set(this._fromText(v, row.value)));
     const problem = template ? undefined : checkCss(row.key, text);
     const color = isColorProp(row.key) && !template;
     const values = valuesFor(row.key);
@@ -135,7 +138,7 @@ export class ZapnyStylesEditor extends LitElement {
             spellcheck="false"
             aria-label=${l('styles.property')}
             title=${row.key}
-            .value=${live(row.key)}
+            .value=${draft(row.key)}
             @change=${(e: Event) => {
               const key = (e.target as HTMLInputElement).value.trim();
               if (key) this._update(target, row, [key, row.value]);
@@ -150,8 +153,9 @@ export class ZapnyStylesEditor extends LitElement {
                       <input
                         type="color"
                         aria-label=${l('styles.pick_color')}
-                        .value=${live(toHex(text) ?? '#ffffff')}
-                        @change=${(e: Event) => set(this._fromText((e.target as HTMLInputElement).value, row.value))}
+                        .value=${draft(toHex(text) ?? NO_COLOR)}
+                        @input=${pick}
+                        @change=${pick}
                       />
                     </label>`
                   : nothing}

@@ -3,7 +3,18 @@ import { customElement, property } from 'lit/decorators.js';
 import { live } from 'lit/directives/live.js';
 import { fireEvent } from '../common/fire-event';
 import { toHex } from './css-data';
-import { DELETE_PATH, Localize, fieldStyles, isPlainObject, isTemplate, keepType, renderText } from './fields';
+import {
+  DELETE_PATH,
+  Localize,
+  NO_COLOR,
+  commitLive,
+  draft,
+  fieldStyles,
+  isPlainObject,
+  isTemplate,
+  keepType,
+  renderText,
+} from './fields';
 import {
   Animation,
   EntityValue,
@@ -184,6 +195,7 @@ export class ZapnySimpleEditor extends LitElement {
     const l = this.localize;
     const text = value === undefined || value === null ? '' : String(value);
     const template = isTemplate(text);
+    const pick = (e: Event): void => commitLive(e, onChange);
     return html`<div class="prop">
       <span class="prop-label">${l(label)}</span>
       ${template
@@ -194,8 +206,9 @@ export class ZapnySimpleEditor extends LitElement {
               <input
                 type="color"
                 aria-label=${l(label)}
-                .value=${live(toHex(text) ?? '#888888')}
-                @change=${(e: Event) => onChange((e.target as HTMLInputElement).value)}
+                .value=${draft(toHex(text) ?? NO_COLOR)}
+                @input=${pick}
+                @change=${pick}
               />
             </label>`}
       ${text ? this._reset(label, () => onChange(undefined)) : html`<span class="reset"></span>`}
@@ -208,12 +221,19 @@ export class ZapnySimpleEditor extends LitElement {
     const set = value !== undefined && value !== null && value !== '';
     // opacity can also be written as 0.7
     const fraction = id === 'opacity' && set && !isNaN(Number(value));
-    const m = /^\s*(\d*\.?\d+)\s*(px|%|em|rem)\s*$/.exec(fraction ? `${Number(value) * 100}%` : String(value ?? ''));
+    const m = /^\s*(\d*\.?\d+)\s*(px|%|em|rem)\s*$/.exec(
+      fraction ? `${Math.round(Number(value) * 1000) / 10}%` : String(value ?? ''),
+    );
     const unit = m ? m[2] : Object.keys(def.units)[0];
     const range = def.units[unit];
     const editable = !set || (m && range);
     const number = m ? Number(m[1]) : def.initial;
     const [min, max, step] = range || [0, 0, 1];
+    const slide = (e: Event): void =>
+      commitLive(e, (v) => {
+        const n = Math.round(Number(v) * 10) / 10;
+        onChange(fraction ? Math.round(n * 10) / 1000 : `${n}${unit}`);
+      });
     return html`<div class="prop">
       <span class="prop-label">${l(label)}</span>
       ${isTemplate(value)
@@ -226,16 +246,9 @@ export class ZapnySimpleEditor extends LitElement {
                 min=${Math.min(min, number)}
                 max=${Math.max(max, number)}
                 step=${number % step ? 'any' : step}
-                .value=${live(String(number))}
-                @input=${(e: Event) => {
-                  const input = e.target as HTMLInputElement;
-                  const n = Math.round(Number(input.value) * 10) / 10;
-                  input.nextElementSibling!.textContent = `${n} ${unit}`;
-                }}
-                @change=${(e: Event) => {
-                  const n = Math.round(Number((e.target as HTMLInputElement).value) * 10) / 10;
-                  onChange(fraction ? n / 100 : `${n}${unit}`);
-                }}
+                .value=${draft(String(number))}
+                @input=${slide}
+                @change=${slide}
               />
               <output .textContent=${live(set ? `${number} ${unit}` : l('simple.auto'))}></output>`}
       ${set ? this._reset(label, () => onChange(undefined)) : html`<span class="reset"></span>`}
@@ -335,9 +348,13 @@ export class ZapnySimpleEditor extends LitElement {
               )}
               ${this._field(
                 'simple.label_unit',
-                renderText(parsed.suffix, (suffix) => suffix !== parsed.suffix && set({ ...parsed, suffix }), {
-                  label: l('simple.label_unit'),
-                }),
+                renderText(
+                  parsed.suffix,
+                  (suffix) => suffix !== parseEntityValue(this.config.label)?.suffix && set({ ...parsed, suffix }),
+                  {
+                    label: l('simple.label_unit'),
+                  },
+                ),
               )}
             </div>
           `}
@@ -543,6 +560,7 @@ export class ZapnySimpleEditor extends LitElement {
     };
     const kind = current ? `${current.target}-${current.name}` : 'none';
     if (!(kind in kinds)) kinds[kind] = current;
+    const slide = (e: Event): void => commitLive(e, (v) => write({ ...current!, seconds: Number(v) }));
     return html`
       ${this._field(
         'simple.animation',
@@ -565,12 +583,9 @@ export class ZapnySimpleEditor extends LitElement {
               min="0.5"
               max=${Math.max(10, current.seconds)}
               step="0.5"
-              .value=${live(String(current.seconds))}
-              @input=${(e: Event) => {
-                const input = e.target as HTMLInputElement;
-                input.nextElementSibling!.textContent = `${input.value} s`;
-              }}
-              @change=${(e: Event) => write({ ...current, seconds: Number((e.target as HTMLInputElement).value) })}
+              .value=${draft(String(current.seconds))}
+              @input=${slide}
+              @change=${slide}
             />
             <output .textContent=${live(`${current.seconds} s`)}></output><span class="reset"></span>
           </div>`

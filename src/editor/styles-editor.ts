@@ -1,201 +1,278 @@
 import { LitElement, html, css, nothing, TemplateResult } from 'lit';
-import { customElement, property } from 'lit/decorators.js';
+import { customElement, property, state } from 'lit/decorators.js';
+import { live } from 'lit/directives/live.js';
 import { fireEvent } from '../common/fire-event';
-import { fieldStyles } from './fields';
+import { STYLE_TARGETS, allCssProps, checkCss, groupsFor, isColorProp, toHex, valuesFor } from './css-data';
+import {
+  DELETE_PATH,
+  Localize,
+  fieldStyles,
+  isPlainObject,
+  isTemplate,
+  keepType,
+  renderJsButton,
+  renderText,
+} from './fields';
 
-export const STYLE_TARGETS = [
-  'card',
-  'icon',
-  'name',
-  'state',
-  'label',
-  'entity_picture',
-  'img_cell',
-  'grid',
-  'lock',
-  'tooltip',
-];
-
-const COMMON_PROPS = [
-  'color',
-  'background-color',
-  'opacity',
-  'border-radius',
-  'border',
-  'padding',
-  'margin',
-  'width',
-  'height',
-  'font-size',
-  'font-weight',
-  'text-align',
-  'animation',
-  'box-shadow',
-  'transform',
-  'filter',
-  'letter-spacing',
-  'text-transform',
-  'justify-self',
-  'align-self',
-];
-
-type StyleList = Record<string, unknown>[];
 type StylesObj = Record<string, any>;
+interface Row {
+  /** index of the list item and key inside it: `- {color: red, width: 80%}` is one item, two rows */
+  item: number;
+  key: string;
+  value: unknown;
+}
 
+const CUSTOM = 'custom_fields.';
 const isScalar = (v: unknown): boolean => ['string', 'number', 'boolean'].includes(typeof v);
 
 /**
- * Editor for a `styles:` object (card / icon / name / state / label ...).
- * Every target is a list of single-key objects, exactly as in the original button-card:
- *   styles: { icon: [ { color: red }, { width: 80% } ] }
- * Unknown targets (custom_fields, ...) and complex values are preserved untouched.
+ * Editor for a `styles:` object, in the format of the original button-card:
+ *   styles: { icon: [ { color: red }, { width: 80% } ], custom_fields: { temp: [ ... ] } }
+ * Anything it can't show is kept as it is.
  */
 @customElement('zapny-styles-editor')
 export class ZapnyStylesEditor extends LitElement {
-  @property({ attribute: false }) public hass?: any;
-
   @property({ attribute: false }) public styles?: StylesObj;
 
-  @property({ attribute: false }) public localize: (k: string) => string = (k) => k;
+  @property({ attribute: false }) public localize: Localize = (k) => k;
 
-  /** Target that should be hidden (e.g. none). */
-  @property({ type: Array }) public targets: string[] = STYLE_TARGETS;
+  /** Names of the card's custom fields, each of them can be styled. */
+  @property({ attribute: false }) public customFields: string[] = [];
+
+  /** Target that waits for the name of a new custom property. */
+  @state() private _naming?: string;
+
+  // ---------- model ----------
+
+  private _raw(target: string): unknown {
+    return target.startsWith(CUSTOM)
+      ? this.styles?.custom_fields?.[target.slice(CUSTOM.length)]
+      : this.styles?.[target];
+  }
+
+  private _rows(target: string): Row[] {
+    const list = this._raw(target);
+    if (!Array.isArray(list)) return [];
+    return list.flatMap((entry, item) =>
+      isPlainObject(entry) ? Object.entries(entry).map(([key, value]) => ({ item, key, value })) : [],
+    );
+  }
 
   private _emit(styles: StylesObj): void {
-    const out: StylesObj = {};
-    for (const [k, v] of Object.entries(styles)) {
-      if (Array.isArray(v) && v.length === 0) continue;
-      out[k] = v;
+    fireEvent(this, 'value-changed', { value: Object.keys(styles).length ? styles : undefined });
+  }
+
+  private _setTarget(target: string, list: unknown[]): void {
+    const styles: StylesObj = { ...(this.styles || {}) };
+    const assign = (obj: StylesObj, key: string): void => {
+      if (list.length) obj[key] = list;
+      else delete obj[key];
+    };
+    if (target.startsWith(CUSTOM)) {
+      const fields = { ...(styles.custom_fields || {}) };
+      assign(fields, target.slice(CUSTOM.length));
+      if (Object.keys(fields).length) styles.custom_fields = fields;
+      else delete styles.custom_fields;
+    } else {
+      assign(styles, target);
     }
-    fireEvent(this, 'value-changed' as any, { value: Object.keys(out).length ? out : undefined });
+    this._emit(styles);
   }
 
-  private _list(target: string): StyleList {
-    const v = this.styles?.[target];
-    return Array.isArray(v) ? (v as StyleList) : [];
+  /** Replaces one property; `next` undefined removes it. Neighbours and their order stay untouched. */
+  private _update(target: string, row: Row, next?: [string, unknown]): void {
+    const list = [...(this._raw(target) as unknown[])];
+    const entries = Object.entries(list[row.item] as StylesObj).flatMap(([k, v]): [string, unknown][] =>
+      k !== row.key ? [[k, v]] : next ? [next] : [],
+    );
+    if (entries.length) list[row.item] = Object.fromEntries(entries);
+    else list.splice(row.item, 1);
+    this._setTarget(target, list);
   }
 
-  private _setList(target: string, list: StyleList): void {
-    this._emit({ ...(this.styles || {}), [target]: list });
+  private _add(target: string, prop: string): void {
+    this._setTarget(target, [...((this._raw(target) as unknown[]) || []), { [prop]: '' }]);
   }
 
-  private _updateRow(target: string, idx: number, key: string, value: unknown): void {
-    const list = [...this._list(target)];
-    list[idx] = { [key]: value };
-    this._setList(target, list);
-  }
+  // ---------- rows ----------
 
-  private _removeRow(target: string, idx: number): void {
-    const list = [...this._list(target)];
-    list.splice(idx, 1);
-    this._setList(target, list);
-  }
-
-  private _addRow(target: string, prop: string): void {
-    this._setList(target, [...this._list(target), { [prop]: '' }]);
-  }
-
-  private _valueToText(v: unknown): string {
+  /** `[ "blink 3s linear infinite" ]` is shown as plain text and written back as a one-item list. */
+  private _toText(v: unknown): string {
     if (v === undefined || v === null) return '';
-    if (isScalar(v)) return String(v);
-    // [ "blink 3s linear infinite" ] is shown as plain text and written back as a one-item list
     if (Array.isArray(v) && v.length === 1 && isScalar(v[0])) return String(v[0]);
-    return JSON.stringify(v);
+    return isScalar(v) ? String(v) : JSON.stringify(v);
   }
 
-  private _textToValue(text: string, orig: unknown): unknown {
-    if (Array.isArray(orig) && orig.length === 1 && isScalar(orig[0])) {
-      return text.trim().startsWith('[') ? this._tryJson(text) : [text];
+  private _fromText(text: string, orig: unknown): unknown {
+    if (Array.isArray(orig) && orig.length === 1 && isScalar(orig[0])) return [keepType(text, orig[0])];
+    if (typeof orig === 'object' && orig !== null) {
+      try {
+        return JSON.parse(text);
+      } catch {
+        return text;
+      }
     }
-    if (!isScalar(orig) && orig !== undefined && orig !== '') return this._tryJson(text);
-    return text;
+    return keepType(text, orig);
   }
 
-  private _tryJson(text: string): unknown {
-    try {
-      return JSON.parse(text);
-    } catch {
-      return text;
-    }
-  }
-
-  private _renderRow(target: string, row: Record<string, unknown>, idx: number): TemplateResult {
-    const key = Object.keys(row)[0] ?? '';
-    const value = row[key];
-    const complex = !isScalar(value) && value !== undefined && this._valueToText(value) === JSON.stringify(value);
-    const isTemplate = typeof value === 'string' && (value.includes('[[[') || value.includes('\n'));
+  private _renderRow(target: string, row: Row): TemplateResult {
+    const l = this.localize;
+    const text = this._toText(row.value);
+    const template = isTemplate(text);
+    const set = (v: unknown): void => this._update(target, row, [row.key, v]);
+    const problem = template ? undefined : checkCss(row.key, text);
+    const color = isColorProp(row.key) && !template;
+    const values = valuesFor(row.key);
+    const listId = values.length ? `values-${row.key}` : undefined;
     return html`
       <div class="row">
-        <label class="field prop">
-          <span>${this.localize('styles.property')}</span>
+        <div class="line">
           <input
             type="text"
-            .value=${key}
-            @change=${(e: Event) => this._updateRow(target, idx, (e.target as HTMLInputElement).value.trim(), value)}
+            class="prop"
+            list="props"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label=${l('styles.property')}
+            title=${row.key}
+            .value=${live(row.key)}
+            @change=${(e: Event) => {
+              const key = (e.target as HTMLInputElement).value.trim();
+              if (key) this._update(target, row, [key, row.value]);
+              else this.requestUpdate();
+            }}
           />
-        </label>
-        <label class="field val">
-          <span>${this.localize('styles.value')}</span>
-          ${isTemplate
-            ? html`<textarea
-                rows="4"
-                .value=${this._valueToText(value)}
-                @change=${(e: Event) => this._updateRow(target, idx, key, (e.target as HTMLTextAreaElement).value)}
-              ></textarea>`
-            : html`<input
-                type="text"
-                .value=${this._valueToText(value)}
-                @change=${(e: Event) =>
-                  this._updateRow(target, idx, key, this._textToValue((e.target as HTMLInputElement).value, value))}
-              />`}
-          ${complex ? html`<span class="note">${this.localize('styles.complex')}</span>` : nothing}
-        </label>
-        <ha-icon-button
-          class="del"
-          .path=${'M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z'}
-          @click=${() => this._removeRow(target, idx)}
-        ></ha-icon-button>
+          ${template
+            ? html`<span class="grow"></span>`
+            : html`
+                ${color
+                  ? html`<label class="swatch" style="--swatch:${text || 'transparent'}">
+                      <input
+                        type="color"
+                        aria-label=${l('styles.pick_color')}
+                        .value=${live(toHex(text) ?? '#ffffff')}
+                        @change=${(e: Event) => set(this._fromText((e.target as HTMLInputElement).value, row.value))}
+                      />
+                    </label>`
+                  : nothing}
+                <div class="grow">
+                  ${renderText(text, (v) => set(this._fromText(v, row.value)), {
+                    list: listId,
+                    label: `${row.key}: ${l('styles.value')}`,
+                    placeholder: l('styles.value'),
+                  })}
+                </div>
+              `}
+          ${renderJsButton(text, (v) => set(v === '' ? '' : v), l)}
+          <ha-icon-button
+            class="del"
+            .label=${l('styles.remove')}
+            .path=${DELETE_PATH}
+            @click=${() => this._update(target, row)}
+          ></ha-icon-button>
+        </div>
+        ${template ? renderText(text, (v) => set(this._fromText(v, row.value)), { label: row.key }) : nothing}
+        ${problem ? html`<div class="warn">${l(`styles.bad_${problem}`)}</div>` : nothing}
       </div>
     `;
   }
 
-  private _renderTarget(target: string): TemplateResult {
-    const list = this._list(target);
-    return html`
-      <ha-expansion-panel
-        outlined
-        .header=${this.localize(`styles.target.${target}`)}
-        .expanded=${list.length > 0 && target === 'card'}
-      >
-        ${list.length === 0 ? html`<div class="empty">${this.localize('styles.empty')}</div>` : nothing}
-        ${list.map((row, i) => this._renderRow(target, row, i))}
-        <select
-          class="add"
+  // ---------- targets ----------
+
+  private _renderAdd(target: string): TemplateResult {
+    const l = this.localize;
+    if (this._naming === target) {
+      return html`<div class="line">
+        <input
+          type="text"
+          class="naming"
+          list="props"
+          autocomplete="off"
+          placeholder=${l('styles.custom_placeholder')}
+          aria-label=${l('styles.custom_placeholder')}
           @change=${(e: Event) => {
-            const sel = e.target as HTMLSelectElement;
-            let prop = sel.value;
-            sel.value = '';
-            if (!prop) return;
-            if (prop === '__custom') prop = 'property';
-            this._addRow(target, prop);
+            const prop = (e.target as HTMLInputElement).value.trim();
+            this._naming = undefined;
+            if (prop) this._add(target, prop);
           }}
-        >
-          <option value="">${this.localize('styles.add_property')}</option>
-          ${COMMON_PROPS.map((p) => html`<option value=${p}>${p}</option>`)}
-          <option value="__custom">${this.localize('styles.custom_property')}</option>
-        </select>
+        />
+      </div>`;
+    }
+    return html`<select
+      class="add"
+      aria-label=${l('styles.add_property')}
+      @change=${async (e: Event) => {
+        const sel = e.target as HTMLSelectElement;
+        const prop = sel.value;
+        sel.value = '';
+        if (prop !== '__custom') {
+          this._add(target, prop);
+          return;
+        }
+        this._naming = target;
+        await this.updateComplete;
+        this.shadowRoot?.querySelector<HTMLInputElement>('.naming')?.focus();
+      }}
+    >
+      <option value="">${l('styles.add_property')}</option>
+      <option value="__custom">${l('styles.custom_property')}</option>
+      ${groupsFor(target).map(
+        (g) =>
+          html`<optgroup label=${l(`styles.group.${g.id}`)}>
+            ${g.props.map((p) => html`<option value=${p}>${p}</option>`)}
+          </optgroup>`,
+      )}
+    </select>`;
+  }
+
+  private _renderTarget(target: string): TemplateResult {
+    const l = this.localize;
+    const raw = this._raw(target);
+    const editable = raw === undefined || raw === null || Array.isArray(raw);
+    const rows = this._rows(target);
+    const name = target.startsWith(CUSTOM) ? target.slice(CUSTOM.length) : l(`styles.target.${target}`);
+    const hint = l(`styles.hint.${target}`);
+    return html`
+      <ha-expansion-panel outlined .header=${rows.length ? `${name} (${rows.length})` : name}>
+        ${hint.startsWith('styles.') ? nothing : html`<div class="hint">${hint}</div>`}
+        ${rows.map((row) => this._renderRow(target, row))}
+        ${editable ? this._renderAdd(target) : html`<div class="warn">${l('styles.kept')}</div>`}
       </ha-expansion-panel>
     `;
   }
 
+  private _renderCustomFields(): TemplateResult | typeof nothing {
+    const l = this.localize;
+    const raw = this.styles?.custom_fields;
+    if (typeof raw === 'string') {
+      return html`<div class="sub">${l('styles.custom_fields')}</div>
+        ${renderText(raw, (v) => {
+          const styles: StylesObj = { ...this.styles, custom_fields: v };
+          if (!v.trim()) delete styles.custom_fields;
+          this._emit(styles);
+        })}`;
+    }
+    const names = Array.from(new Set([...this.customFields, ...Object.keys(raw || {})]));
+    if (!names.length) return nothing;
+    return html`<div class="sub">${l('styles.custom_fields')}</div>
+      ${names.map((n) => this._renderTarget(CUSTOM + n))}`;
+  }
+
   protected render(): TemplateResult {
-    const extra = Object.keys(this.styles || {}).filter((k) => !STYLE_TARGETS.includes(k));
+    const used = new Set(
+      [...STYLE_TARGETS, ...Object.keys(this.styles?.custom_fields || {}).map((n) => CUSTOM + n)].flatMap((t) =>
+        this._rows(t).map((r) => r.key),
+      ),
+    );
     return html`
-      <div class="hint">${this.localize('styles.hint')}</div>
-      ${this.targets.map((t) => this._renderTarget(t))}
-      ${extra.length
-        ? html`<div class="hint">${this.localize('styles.other_preserved')} (${extra.join(', ')})</div>`
-        : nothing}
+      ${STYLE_TARGETS.map((t) => this._renderTarget(t))} ${this._renderCustomFields()}
+      <datalist id="props">${allCssProps().map((p) => html`<option value=${p}></option>`)}</datalist>
+      ${Array.from(used)
+        .filter((p) => valuesFor(p).length)
+        .map(
+          (p) =>
+            html`<datalist id="values-${p}">${valuesFor(p).map((v) => html`<option value=${v}></option>`)}</datalist>`,
+        )}
     `;
   }
 
@@ -205,42 +282,60 @@ export class ZapnyStylesEditor extends LitElement {
       :host {
         display: block;
       }
-      ha-expansion-panel {
-        margin-bottom: 8px;
-        display: block;
-      }
       .row {
-        display: flex;
-        gap: 8px;
-        align-items: flex-start;
         margin: 8px 0;
       }
-      .prop {
-        flex: 0 0 38%;
+      .line {
+        display: flex;
+        align-items: center;
+        gap: 6px;
       }
-      .val {
-        flex: 1;
+      .line input.prop {
+        flex: 0 1 38%;
+        width: 38%;
+      }
+      .grow {
+        flex: 1 1 0;
         min-width: 0;
       }
+      .row > textarea {
+        margin-top: 6px;
+      }
       .del {
-        flex: 0 0 auto;
-        margin-top: 14px;
+        flex: none;
+        --mdc-icon-button-size: 36px;
+        --ha-icon-button-size: 36px;
+        --mdc-icon-size: 20px;
         color: var(--secondary-text-color);
       }
-      .hint,
-      .empty {
-        color: var(--secondary-text-color);
-        font-size: 12px;
-        margin: 4px 0 8px;
+      .swatch {
+        flex: none;
+        position: relative;
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        border: 1px solid var(--divider-color);
+        background: var(--swatch);
+        overflow: hidden;
+        cursor: pointer;
+      }
+      .swatch input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        cursor: pointer;
+      }
+      .swatch:focus-within {
+        outline: 2px solid var(--primary-color);
       }
       select.add {
         margin: 8px 0;
-        padding: 8px;
-        border-radius: 4px;
-        background: var(--card-background-color);
-        color: var(--primary-text-color);
-        border: 1px solid var(--divider-color);
-        max-width: 100%;
+      }
+      .sub {
+        margin: 12px 0 6px;
+        font-weight: 500;
       }
     `,
   ];

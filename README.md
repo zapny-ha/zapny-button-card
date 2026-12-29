@@ -7,43 +7,57 @@
 
 # zapny-button-card
 
-Používateľsky prívetivá verzia [custom-cards/button-card](https://github.com/custom-cards/button-card) s **plnohodnotným vizuálnym editorom** (pôvodná karta sa dá nastavovať iba cez YAML).
+**English** | [Slovensky](README.sk.md)
 
-*User friendly version of button-card with a full visual editor.*
+[custom-cards/button-card](https://github.com/custom-cards/button-card) for Home Assistant with a visual editor. The original card can only be configured in YAML.
 
-## Kompatibilita
+## Compatibility
 
-Karta je fork pôvodnej button-card (MIT, pozri `LICENSE`) so všetkými funkciami: JS šablóny `[[[ ... ]]]`, `state`, `styles`, `custom_fields`, `variables`, `template`, `tooltip`, `lock`, `protect`, všetky akcie atď. Existujúca konfigurácia funguje po zmene jediného riadku:
+The card is a fork of button-card 7.1.1 and supports all of its options: JS templates `[[[ ... ]]]`, `state`, `styles`, `custom_fields`, `variables`, `template`, `tooltip`, `lock`, `protect` and every action. To move an existing configuration, change one line:
 
 ```yaml
-type: custom:button-card          # pôvodne
-type: custom:zapny-button-card    # teraz
+type: custom:button-card          # before
+type: custom:zapny-button-card    # after
 ```
 
-Globálne šablóny `button_card_templates` v dashboarde ostávajú rovnaké. Obe karty môžu byť nainštalované súčasne.
+`button_card_templates` in your dashboard stay the same. Both cards can be installed side by side.
 
-## Vizuálny editor
+## Visual editor
 
-- **Základ**: entita, názov, ikona, popisok (podporuje aj JS šablóny)
-- **Zobrazenie**: layout, typ farby, farba, veľkosť, pomer strán, `show_*`
-- **Akcie**: tap / hold / double tap a akcie ikony
-- **Štýly**: CSS vlastnosti pre card, icon, name, state, label, ... (pridávanie/úprava/mazanie)
-- **Stavy**: `state:` zoznam (operátor, hodnota, ikona, farba, popisok, štýly), radenie
-- **Pokročilé (YAML)**: všetko ostatné (`template`, `variables`, `custom_fields`, `tooltip`, `lock`, `protect`, špeciálne akcie `javascript`/`multi-actions`/`toast`…). Nič sa nestratí – nepodporované polia sa v editore zachovajú.
+- **Basic**: entity, name, icon, label, state text, units, picture, tooltip
+- **Display**: layout, color, size, aspect ratio and the `show_*` options
+- **Actions**: tap, hold, double tap, press and release, for the card and for the icon. Every action can also be edited as YAML, for example `javascript`, `multi-actions`, `toast`, `confirmation` or `haptic`.
+- **Styles (CSS)**: any CSS property for every part of the card, including the grid, lock, tooltip, spinner and custom fields. The editor suggests common values, animations and `--button-card-*` variables, has a color picker, and warns about values the browser does not accept. Your own CSS in `extra_styles` is here too.
+- **States**: conditions, their order, and the look and styles of each state
+- **More options**: rotation, spinner, hiding, decimal places, camera live stream and more
+- **Other settings (YAML)**: options without their own field, such as `custom_fields`, `variables`, `template` and `lock`
 
-Prepínač „Zobraziť editor kódu“ v HA zostáva k dispozícii.
+The **JS** button next to a field turns its value into a JavaScript template. Anything the editor cannot show stays in the configuration unchanged. The editor is available in English and Slovak.
 
-## Inštalácia
+## Installation
 
-HACS → Custom repositories → `zapny-ha/zapny-button-card` (Dashboard) → nainštalovať. Resource: `/hacsfiles/zapny-button-card/zapny-button-card.js`.
+### HACS
 
-## Vývoj
+1. In HACS, open **Custom repositories**.
+2. Add `https://github.com/zapny-ha/zapny-button-card` with the type **Dashboard**.
+3. Install **Zapny Button Card** and reload the browser page.
+
+### Manual
+
+1. Download `zapny-button-card.js` from the [latest release](https://github.com/zapny-ha/zapny-button-card/releases/latest) to `/config/www/`.
+2. In the dashboard settings, add the resource `/local/zapny-button-card.js` as a **JavaScript module**.
+
+## Documentation
+
+All options are described in the [original card's documentation](https://custom-cards.github.io/button-card/stable/). A copy is in [`docs-original`](docs-original/source).
+
+## Development
 
 ```bash
 npm install
-npm run build    # lint + rollup -> dist/zapny-button-card.js
+npm run build    # lint and rollup, the result is dist/zapny-button-card.js
 ```
 
-Testovacie konfigurácie: `test/user-configs.yaml`. Dokumentácia pôvodnej karty: `docs-original/` (všetky voľby platia).
+## License
 
-Pôvodný autor: Alexandre Garcia / RomRider a prispievatelia button-card.
+MIT, see [LICENSE](LICENSE). The original button-card was created by Alexandre Garcia, Jérôme Wiedemann (RomRider) and other contributors.

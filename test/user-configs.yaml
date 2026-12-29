@@ -1,4 +1,4 @@
-# Konfigurácie pôvodnej karty - po zmene `type` na custom:zapny-button-card musia fungovať rovnako.
+# Configurations of the original card. They must work the same after changing `type` to custom:zapny-button-card.
 - type: custom:zapny-button-card
   icon: mdi:white-balance-sunny
   entity: switch.all_actuators

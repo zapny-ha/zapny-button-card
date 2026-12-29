@@ -1,25 +1,86 @@
 import { LitElement, html, css, nothing, TemplateResult } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import { parse as yamlParse, stringify as yamlStringify } from 'yaml';
 import { fireEvent } from '../common/fire-event';
 import { makeLocalize } from './localize';
+import {
+  DELETE_PATH,
+  Localize,
+  fieldStyles,
+  isPlainObject,
+  isTemplate,
+  keepType,
+  renderJsButton,
+  renderText,
+} from './fields';
 import './styles-editor';
+import './yaml-field';
 
-// Keys that have a dedicated visual control. Everything else lands in the "Advanced (YAML)" panel.
-const STRING_KEYS = [
-  'entity',
-  'name',
-  'icon',
-  'label',
-  'layout',
-  'color_type',
-  'color',
-  'size',
-  'aspect_ratio',
-  'entity_picture',
-  'state_display',
-];
-const BOOL_KEYS = [
+type Cfg = Record<string, any>;
+
+interface FieldDef {
+  kind: 'text' | 'number' | 'bool' | 'select' | 'entity' | 'icon';
+  /** the card evaluates [[[ templates ]]] in this option */
+  js?: boolean;
+  /** what the card uses when the option is missing */
+  default?: unknown;
+  options?: string[];
+  suggest?: string[];
+  placeholder?: string;
+}
+
+// Every option listed here has a visual control, the rest is edited in the "Advanced" panel.
+const FIELDS: Record<string, FieldDef> = {
+  entity: { kind: 'entity', js: true },
+  name: { kind: 'text', js: true },
+  icon: { kind: 'icon', js: true },
+  label: { kind: 'text', js: true },
+  state_display: { kind: 'text', js: true },
+  units: { kind: 'text' },
+  tooltip: { kind: 'text', js: true },
+  entity_picture: { kind: 'text', js: true, placeholder: '/local/…' },
+  layout: {
+    kind: 'select',
+    default: 'vertical',
+    options: [
+      'vertical',
+      'icon_name_state',
+      'name_state',
+      'icon_name',
+      'icon_state',
+      'icon_name_state2nd',
+      'icon_state_name2nd',
+      'icon_label',
+    ],
+  },
+  color_type: { kind: 'select', default: 'icon', options: ['icon', 'card', 'label-card', 'blank-card'] },
+  color: { kind: 'text', suggest: ['auto', 'auto-no-temperature', 'var(--primary-color)', 'red', 'rgb(28, 128, 199)'] },
+  size: { kind: 'text', placeholder: '40%' },
+  aspect_ratio: { kind: 'text', suggest: ['1/1', '2/1', '3/1', '4/1', '1/1.5'] },
+  show_name: { kind: 'bool', default: true },
+  show_state: { kind: 'bool', default: false },
+  show_icon: { kind: 'bool', default: true },
+  show_label: { kind: 'bool', default: false },
+  show_units: { kind: 'bool', default: true },
+  show_entity_picture: { kind: 'bool', default: false },
+  show_last_changed: { kind: 'bool', default: false },
+  show_ripple: { kind: 'bool', js: true, default: true },
+  rotate: { kind: 'bool', js: true, default: false },
+  spinner: { kind: 'bool', js: true, default: false },
+  hidden: { kind: 'bool', js: true, default: false },
+  numeric_precision: { kind: 'number' },
+  section_mode: { kind: 'bool', default: false },
+  group_expand: { kind: 'bool', default: false },
+  disable_kbd: { kind: 'bool', default: false },
+  update_timer: { kind: 'text', js: true, placeholder: '1s' },
+  card_size: { kind: 'number', placeholder: '3' },
+  show_live_stream: { kind: 'bool', default: false },
+  live_stream_aspect_ratio: { kind: 'text', placeholder: '16x9' },
+  live_stream_fit_mode: { kind: 'select', options: ['cover', 'contain', 'fill'] },
+};
+
+const BASIC = ['entity', 'name', 'icon', 'label', 'state_display', 'units', 'entity_picture', 'tooltip'];
+const LOOK = ['layout', 'color_type', 'color', 'size', 'aspect_ratio'];
+const SHOW = [
   'show_name',
   'show_state',
   'show_icon',
@@ -29,76 +90,56 @@ const BOOL_KEYS = [
   'show_last_changed',
   'show_ripple',
 ];
-const BOOL_DEFAULTS: Record<string, boolean> = {
-  show_name: true,
-  show_state: false,
-  show_icon: true,
-  show_label: false,
-  show_units: true,
-  show_entity_picture: false,
-  show_last_changed: false,
-  show_ripple: true,
-};
-const ACTION_KEYS = [
-  'tap_action',
-  'hold_action',
-  'double_tap_action',
-  'icon_tap_action',
-  'icon_hold_action',
-  'icon_double_tap_action',
-];
-const KNOWN_ACTIONS = [
-  'none',
-  'toggle',
-  'more-info',
-  'navigate',
-  'url',
-  'perform-action',
-  'call-service',
-  'assist',
-  'fire-dom-event',
-];
-const LAYOUTS = [
-  'vertical',
-  'icon_name_state',
-  'name_state',
-  'icon_name',
-  'icon_state',
-  'icon_name_state2nd',
-  'icon_state_name2nd',
-  'icon_label',
-];
-const COLOR_TYPES = ['icon', 'card', 'label-card', 'blank-card'];
+const OPTIONS = Object.keys(FIELDS).filter((k) => ![...BASIC, ...LOOK, ...SHOW].includes(k));
+
+const CARD_ACTIONS = ['tap_action', 'hold_action', 'double_tap_action', 'press_action', 'release_action'];
+const ICON_ACTIONS = CARD_ACTIONS.map((a) => `icon_${a}`);
+const ACTIONS = [...CARD_ACTIONS, ...ICON_ACTIONS];
+/** Actions that Home Assistant's own action selector understands. */
+const HA_ACTIONS = ['none', 'toggle', 'more-info', 'navigate', 'url', 'perform-action', 'call-service', 'assist'];
+
 const OPERATORS = ['==', '!=', '<', '<=', '>', '>=', 'regex', 'template', 'default'];
-const STATE_STRING_KEYS = ['name', 'icon', 'color', 'label', 'entity_picture', 'state_display'];
+const NUMERIC_OPERATORS = ['<', '<=', '>', '>='];
+const STATE_FIELDS = [
+  'name',
+  'icon',
+  'color',
+  'label',
+  'state_display',
+  'entity_picture',
+  'tooltip',
+  'rotate',
+  'spinner',
+];
 
-type Cfg = Record<string, any>;
+const omit = (o: Cfg, keys: string[]): Cfg => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 
-const isEmpty = (v: unknown): boolean =>
-  v === undefined || v === null || v === '' || (typeof v === 'object' && v !== null && Object.keys(v).length === 0);
-
-/** Does the value fit the visual control for this key? Otherwise it's routed to the YAML panel. */
-function fitsVisual(key: string, value: unknown): boolean {
+/** Can the visual control show this value without changing it? */
+function fits(key: string, value: unknown): boolean {
   if (value === undefined) return true;
-  if (STRING_KEYS.includes(key)) return typeof value === 'string';
-  if (BOOL_KEYS.includes(key)) return typeof value === 'boolean';
-  if (ACTION_KEYS.includes(key)) return typeof value === 'object' && value !== null && !Array.isArray(value);
-  if (key === 'styles') return typeof value === 'object' && value !== null && !Array.isArray(value);
-  if (key === 'state') return Array.isArray(value) && value.every((s) => typeof s === 'object' && s !== null);
-  return false;
+  const def = FIELDS[key];
+  if (def.js && isTemplate(value)) return true;
+  switch (def.kind) {
+    case 'text':
+      return typeof value === 'string' || typeof value === 'number';
+    case 'number':
+      return typeof value === 'number';
+    case 'bool':
+      return typeof value === 'boolean';
+    case 'select':
+      return def.options!.includes(value as string);
+    default:
+      return typeof value === 'string';
+  }
 }
 
-function isSpecialAction(a: any): boolean {
-  return !!a && typeof a === 'object' && a.action !== undefined && !KNOWN_ACTIONS.includes(a.action);
-}
-
-/** Loads HA's lazily loaded form components (ha-form, selectors, entity picker...). */
+/** Loads HA's lazily loaded selectors. */
 let haLoaded: Promise<void> | undefined;
 function loadHaComponents(): Promise<void> {
   if (!haLoaded) {
     haLoaded = (async () => {
       try {
-        if (!customElements.get('ha-form') || !customElements.get('ha-entity-picker')) {
+        if (!customElements.get('ha-selector') || !customElements.get('ha-expansion-panel')) {
           const helpers = await (window as any).loadCardHelpers?.();
           const c = await helpers?.createCardElement({ type: 'entities', entities: [] });
           await c?.constructor?.getConfigElement?.();
@@ -117,17 +158,17 @@ export class ZapnyButtonCardEditor extends LitElement {
 
   @state() private _config: Cfg = {};
 
-  @state() private _yamlText?: string;
-
-  @state() private _yamlError?: string;
-
   @state() private _loaded = false;
 
-  private _l = makeLocalize('en');
+  /** Actions switched to YAML by the user. */
+  @state() private _yamlActions: string[] = [];
+
+  private _l: Localize = makeLocalize('en');
+
+  private _lang?: string;
 
   public setConfig(config: Cfg): void {
     this._config = config || {};
-    this._yamlText = undefined;
   }
 
   protected async firstUpdated(): Promise<void> {
@@ -136,59 +177,133 @@ export class ZapnyButtonCardEditor extends LitElement {
   }
 
   protected willUpdate(): void {
-    this._l = makeLocalize(this.hass?.locale?.language || this.hass?.language);
+    const lang = this.hass?.locale?.language || this.hass?.language;
+    if (lang !== this._lang) {
+      this._lang = lang;
+      this._l = makeLocalize(lang);
+    }
   }
 
-  // ---------- config helpers ----------
+  // ---------- config ----------
 
   private _commit(config: Cfg): void {
-    const clean: Cfg = {};
-    for (const [k, v] of Object.entries(config)) {
-      if (v === undefined) continue;
-      clean[k] = v;
+    this._config = config;
+    fireEvent(this, 'config-changed', { config });
+  }
+
+  private _set(key: string, value: unknown): void {
+    const config = { ...this._config };
+    if (value === undefined || value === '') delete config[key];
+    else config[key] = value;
+    this._commit(config);
+  }
+
+  private get _advanced(): Cfg {
+    return Object.fromEntries(
+      Object.entries(this._config).filter(([k, v]) => {
+        if (k === 'type' || ACTIONS.includes(k)) return false;
+        if (k === 'styles') return !isPlainObject(v);
+        if (k === 'state') return !this._statesOk(v);
+        if (k === 'extra_styles') return typeof v !== 'string';
+        return !FIELDS[k] || !fits(k, v);
+      }),
+    );
+  }
+
+  private _advancedChanged(value: unknown): void {
+    const rest = omit(this._config, Object.keys(this._advanced));
+    this._commit({ ...rest, ...((value as Cfg) || {}) });
+  }
+
+  // ---------- fields ----------
+
+  private _selector(selector: Cfg, value: unknown, onChange: (v: any) => void, label: string): TemplateResult {
+    return html`<ha-selector
+      .hass=${this.hass}
+      .selector=${selector}
+      .value=${value}
+      .label=${label}
+      .required=${false}
+      @value-changed=${(e: CustomEvent) => {
+        e.stopPropagation();
+        onChange(e.detail.value);
+      }}
+    ></ha-selector>`;
+  }
+
+  private _field(key: string, value: unknown, onChange: (v: unknown) => void): TemplateResult {
+    const l = this._l;
+    const def = FIELDS[key];
+    const label = l(key);
+    if (!fits(key, value)) {
+      return html`<div class="field">
+        <div class="field-head">${label}</div>
+        <div class="note">${l('field.yaml')}</div>
+      </div>`;
     }
-    this._config = clean;
-    fireEvent(this, 'config-changed', { config: clean });
-  }
-
-  private _setKey(key: string, value: unknown): void {
-    const cfg = { ...this._config };
-    if (isEmpty(value) && value !== false) delete cfg[key];
-    else cfg[key] = value;
-    this._yamlText = undefined;
-    this._commit(cfg);
-  }
-
-  /** Apply ha-form data: only keys that really changed are written. */
-  private _formChanged(keys: string[], shown: Cfg, ev: CustomEvent): void {
-    ev.stopPropagation();
-    const next = ev.detail.value as Cfg;
-    const cfg = { ...this._config };
-    for (const k of keys) {
-      if (next[k] === shown[k]) continue;
-      if (isEmpty(next[k]) && next[k] !== false) delete cfg[k];
-      else cfg[k] = next[k];
+    const template = isTemplate(value);
+    const js = def.js ? renderJsButton(value ?? def.default, onChange, l) : nothing;
+    if (def.kind === 'bool' && !template) {
+      return html`<div class="switch">
+        <label>
+          <input
+            type="checkbox"
+            .checked=${(value ?? def.default) as boolean}
+            @change=${(e: Event) => onChange((e.target as HTMLInputElement).checked)}
+          />
+          <span>${label}</span>
+        </label>
+        ${js}
+      </div>`;
     }
-    this._yamlText = undefined;
-    this._commit(cfg);
+    let control: TemplateResult;
+    const text = (v: string): void => {
+      const n = Number(v.replace(',', '.'));
+      if (def.kind !== 'number') onChange(keepType(v, value));
+      else if (!v.trim()) onChange(undefined);
+      else if (isNaN(n)) this.requestUpdate();
+      else onChange(n);
+    };
+    if (template || def.kind === 'text' || def.kind === 'number') {
+      const list = def.suggest && !template ? `suggest-${key}` : undefined;
+      control = html`${renderText(value, text, { label, list, placeholder: def.placeholder })}
+      ${list
+        ? html`<datalist id=${list}>${def.suggest!.map((s) => html`<option value=${s}></option>`)}</datalist>`
+        : nothing}`;
+    } else if (def.kind === 'select') {
+      control = html`<select
+        aria-label=${label}
+        @change=${(e: Event) => onChange((e.target as HTMLSelectElement).value)}
+      >
+        ${def.default ? nothing : html`<option value="" ?selected=${value === undefined}></option>`}
+        ${def.options!.map(
+          (o) =>
+            html`<option value=${o} ?selected=${o === (value ?? def.default)} .selected=${o === (value ?? def.default)}>
+              ${l(`${key}.${o}`)}
+            </option>`,
+        )}
+      </select>`;
+    } else {
+      control = this._selector(def.kind === 'entity' ? { entity: {} } : { icon: {} }, value, onChange, '');
+    }
+    return html`<div class="field">
+      <div class="field-head"><span>${label}</span>${js}</div>
+      ${control}
+    </div>`;
   }
 
-  private get _advancedKeys(): string[] {
-    const handled = [...STRING_KEYS, ...BOOL_KEYS, ...ACTION_KEYS, 'styles', 'state', 'type'];
-    return Object.keys(this._config).filter((k) => {
-      if (k === 'type') return false;
-      if (!handled.includes(k)) return true;
-      return !fitsVisual(k, this._config[k]) || (ACTION_KEYS.includes(k) && isSpecialAction(this._config[k]));
-    });
+  private _fields(keys: string[]): TemplateResult {
+    return html`${keys.map((k) => this._field(k, this._config[k], (v) => this._set(k, v)))}`;
   }
 
   // ---------- render ----------
 
   protected render(): TemplateResult {
-    if (!this.hass) return html``;
-    if (!this._loaded)
-      return html`<div class="loading"><ha-circular-progress indeterminate></ha-circular-progress></div>`;
+    if (!this.hass || !this._loaded) return html``;
     const l = this._l;
+    const states = this._statesOk(this._config.state) ? (this._config.state || []).length : 0;
+    const advanced = this._advanced;
+    const count = Object.keys(advanced).length;
     return html`
       <div class="brand">
         <svg viewBox="0 0 256 256" width="28" height="28" aria-hidden="true">
@@ -208,384 +323,292 @@ export class ZapnyButtonCardEditor extends LitElement {
         </svg>
         <span>Zapny Button Card</span>
       </div>
-      <ha-expansion-panel outlined expanded .header=${l('tab.basic')}>${this._renderBasic()}</ha-expansion-panel>
-      <ha-expansion-panel outlined .header=${l('tab.display')}>${this._renderDisplay()}</ha-expansion-panel>
-      <ha-expansion-panel outlined .header=${l('tab.actions')}>${this._renderActions()}</ha-expansion-panel>
+      <ha-expansion-panel outlined expanded .header=${l('tab.basic')}>
+        ${this._fields(BASIC)}
+        <div class="hint">${l('template_hint')}</div>
+      </ha-expansion-panel>
+      <ha-expansion-panel outlined .header=${l('tab.display')}>
+        ${this._fields(LOOK)}
+        <div class="switches">${this._fields(SHOW)}</div>
+      </ha-expansion-panel>
+      <ha-expansion-panel outlined .header=${l('tab.actions')}>
+        ${CARD_ACTIONS.map((k) => this._renderAction(k))}
+        <ha-expansion-panel outlined .header=${l('actions.icon')}>
+          <div class="hint">${l('actions.icon_hint')}</div>
+          ${ICON_ACTIONS.map((k) => this._renderAction(k))}
+        </ha-expansion-panel>
+      </ha-expansion-panel>
       <ha-expansion-panel outlined .header=${l('tab.styles')}>${this._renderStyles()}</ha-expansion-panel>
-      <ha-expansion-panel outlined .header=${l('tab.states')}>${this._renderStates()}</ha-expansion-panel>
-      <ha-expansion-panel outlined .header=${l('tab.advanced')}>${this._renderAdvanced()}</ha-expansion-panel>
-      <div class="hint">${l('yaml.hint')}</div>
+      <ha-expansion-panel outlined .header=${states ? `${l('tab.states')} (${states})` : l('tab.states')}>
+        ${this._renderStates()}
+      </ha-expansion-panel>
+      <ha-expansion-panel outlined .header=${l('tab.options')}>${this._fields(OPTIONS)}</ha-expansion-panel>
+      <ha-expansion-panel outlined .header=${count ? `${l('tab.advanced')} (${count})` : l('tab.advanced')}>
+        <div class="hint">${l('advanced.hint')}</div>
+        <zapny-yaml-field
+          .localize=${l}
+          .label=${l('tab.advanced')}
+          .value=${advanced}
+          @value-changed=${(e: CustomEvent) => {
+            e.stopPropagation();
+            this._advancedChanged(e.detail.value);
+          }}
+        ></zapny-yaml-field>
+      </ha-expansion-panel>
     `;
-  }
-
-  private _schemaFor(keys: string[]): any[] {
-    const l = this._l;
-    const defs: Record<string, any> = {
-      entity: { selector: { entity: {} } },
-      name: { selector: { text: {} } },
-      icon: { selector: { icon: {} }, context: { icon_entity: 'entity' } },
-      label: { selector: { text: { multiline: true } } },
-      layout: {
-        selector: {
-          select: { mode: 'dropdown', options: LAYOUTS.map((v) => ({ value: v, label: l(`layout.${v}`) })) },
-        },
-      },
-      color_type: {
-        selector: {
-          select: { mode: 'dropdown', options: COLOR_TYPES.map((v) => ({ value: v, label: l(`color_type.${v}`) })) },
-        },
-      },
-      color: { selector: { text: {} } },
-      size: { selector: { text: {} } },
-      aspect_ratio: { selector: { text: {} } },
-      entity_picture: { selector: { text: {} } },
-      state_display: { selector: { text: { multiline: true } } },
-    };
-    for (const b of BOOL_KEYS) defs[b] = { selector: { boolean: {} } };
-    return keys.map((k) => ({ name: k, ...defs[k] }));
-  }
-
-  private _formData(keys: string[]): Cfg {
-    const data: Cfg = {};
-    for (const k of keys) {
-      const v = this._config[k];
-      if (BOOL_KEYS.includes(k)) data[k] = typeof v === 'boolean' ? v : BOOL_DEFAULTS[k];
-      else data[k] = typeof v === 'string' ? v : undefined;
-    }
-    return data;
-  }
-
-  private _form(keys: string[]): TemplateResult {
-    const shown = this._formData(keys);
-    return html`<ha-form
-      .hass=${this.hass}
-      .data=${shown}
-      .schema=${this._schemaFor(keys)}
-      .computeLabel=${(s: any) => this._l(s.name)}
-      @value-changed=${(e: CustomEvent) => this._formChanged(keys, shown, e)}
-    ></ha-form>`;
-  }
-
-  private _renderBasic(): TemplateResult {
-    return html`
-      ${this._form(['entity', 'name', 'icon', 'label'])}
-      <div class="hint">${this._l('template_hint')}</div>
-    `;
-  }
-
-  private _renderDisplay(): TemplateResult {
-    return this._form([
-      'layout',
-      'color_type',
-      'color',
-      'size',
-      'aspect_ratio',
-      'show_name',
-      'show_state',
-      'show_icon',
-      'show_label',
-      'show_units',
-      'show_entity_picture',
-      'show_last_changed',
-      'show_ripple',
-    ]);
   }
 
   // ---------- actions ----------
 
-  private _renderActions(): TemplateResult {
-    return html`${ACTION_KEYS.map((k) => {
-      const v = this._config[k];
-      if (isSpecialAction(v)) {
-        return html`<div class="special">
-          <b>${this._l(k)}:</b> <code>${v.action}</code><br />${this._l('action.special')}
-        </div>`;
-      }
-      if (v !== undefined && !fitsVisual(k, v)) return nothing;
-      return html`<ha-selector
-        .hass=${this.hass}
-        .label=${this._l(k)}
-        .selector=${{ ui_action: { default_action: 'none' } }}
-        .value=${v}
-        @value-changed=${(e: CustomEvent) => {
-          e.stopPropagation();
-          const val = e.detail.value;
-          this._setKey(k, val && val.action ? val : undefined);
-        }}
-      ></ha-selector>`;
-    })}`;
+  private _renderAction(key: string): TemplateResult {
+    const l = this._l;
+    const value = this._config[key];
+    const visual = value === undefined || (isPlainObject(value) && HA_ACTIONS.includes(value.action));
+    const yaml = !visual || this._yamlActions.includes(key);
+    return html`<div class="field">
+      <div class="field-head">
+        <span>${l(key)}</span>
+        ${visual
+          ? html`<button
+              type="button"
+              class="text-btn"
+              aria-pressed=${yaml ? 'true' : 'false'}
+              title=${l('actions.yaml')}
+              @click=${() =>
+                (this._yamlActions = yaml ? this._yamlActions.filter((k) => k !== key) : [...this._yamlActions, key])}
+            >
+              ${yaml ? l('actions.visual') : 'YAML'}
+            </button>`
+          : nothing}
+      </div>
+      ${yaml
+        ? html`<zapny-yaml-field
+              .localize=${l}
+              .label=${l(key)}
+              .value=${value}
+              @value-changed=${(e: CustomEvent) => {
+                e.stopPropagation();
+                this._set(key, e.detail.value);
+              }}
+            ></zapny-yaml-field>
+            <div class="hint">${l('actions.yaml_hint')}</div>`
+        : this._selector({ ui_action: {} }, value, (v) => this._set(key, v?.action ? v : undefined), '')}
+    </div>`;
   }
 
   // ---------- styles ----------
 
+  private _customFieldNames(...sources: unknown[]): string[] {
+    return Array.from(new Set(sources.flatMap((s) => (isPlainObject(s) ? Object.keys(s) : []))));
+  }
+
   private _renderStyles(): TemplateResult {
-    if (this._config.styles !== undefined && !fitsVisual('styles', this._config.styles)) {
-      return html`<div class="special">${this._l('complex.field')}</div>`;
-    }
-    return html`<zapny-styles-editor
-      .hass=${this.hass}
-      .localize=${this._l}
-      .styles=${this._config.styles}
-      @value-changed=${(e: CustomEvent) => {
-        e.stopPropagation();
-        this._setKey('styles', e.detail.value);
-      }}
-    ></zapny-styles-editor>`;
+    const l = this._l;
+    const { styles, extra_styles: extra, custom_fields: custom } = this._config;
+    return html`
+      <div class="hint">${l('styles.hint')}</div>
+      ${styles === undefined || isPlainObject(styles)
+        ? html`<zapny-styles-editor
+            .localize=${l}
+            .styles=${styles}
+            .customFields=${this._customFieldNames(custom)}
+            @value-changed=${(e: CustomEvent) => {
+              e.stopPropagation();
+              this._set('styles', e.detail.value);
+            }}
+          ></zapny-styles-editor>`
+        : html`<div class="note">${l('field.yaml')}</div>`}
+      <ha-expansion-panel outlined .header=${l('extra_styles')}>
+        <div class="hint">${l('extra_styles.hint')}</div>
+        ${extra === undefined || typeof extra === 'string'
+          ? renderText(extra, (v) => this._set('extra_styles', v.trim() ? v : undefined), {
+              multiline: true,
+              label: l('extra_styles'),
+              placeholder: '@keyframes pulse {\n  50% { transform: scale(1.1); }\n}',
+            })
+          : html`<div class="note">${l('field.yaml')}</div>`}
+      </ha-expansion-panel>
+    `;
   }
 
   // ---------- states ----------
 
-  private _states(): Cfg[] {
-    return Array.isArray(this._config.state) ? (this._config.state as Cfg[]) : [];
+  private _statesOk(v: unknown): boolean {
+    return v === undefined || (Array.isArray(v) && v.every(isPlainObject));
   }
 
   private _setStates(states: Cfg[]): void {
-    this._setKey('state', states.length ? states : undefined);
+    this._set('state', states.length ? states : undefined);
   }
 
-  private _updateState(idx: number, patch: Cfg): void {
-    const states = [...this._states()];
-    const s = { ...states[idx], ...patch };
-    for (const k of Object.keys(s)) if (s[k] === undefined || (s[k] === '' && k !== 'value')) delete s[k];
-    states[idx] = s;
+  private _patchState(idx: number, patch: Cfg): void {
+    const states = [...(this._config.state as Cfg[])];
+    states[idx] = Object.fromEntries(
+      Object.entries({ ...states[idx], ...patch }).filter(([k, v]) => v !== undefined && (v !== '' || k === 'value')),
+    );
     this._setStates(states);
-  }
-
-  private _valueFromText(text: string, orig: unknown): unknown {
-    if (typeof orig === 'number' && text.trim() !== '' && !isNaN(Number(text))) return Number(text);
-    return text;
-  }
-
-  private _renderStates(): TemplateResult {
-    if (this._config.state !== undefined && !fitsVisual('state', this._config.state)) {
-      return html`<div class="special">${this._l('complex.field')}</div>`;
-    }
-    const states = this._states();
-    const l = this._l;
-    return html`
-      ${states.length === 0 ? html`<div class="hint">${l('states.empty')}</div>` : nothing}
-      ${states.map((s, idx) => {
-        const title = `${s.operator && s.operator !== '==' ? s.operator + ' ' : ''}${
-          s.operator === 'default' ? 'default' : String(s.value ?? '')
-        }`;
-        const otherKeys = Object.keys(s).filter(
-          (k) =>
-            !['operator', 'value', 'styles', ...STATE_STRING_KEYS].includes(k) ||
-            (STATE_STRING_KEYS.includes(k) && typeof s[k] !== 'string'),
-        );
-        const other: Cfg = {};
-        otherKeys.forEach((k) => (other[k] = s[k]));
-        return html`
-          <ha-expansion-panel outlined .header=${`${idx + 1}. ${title || '…'}`}>
-            <div class="state-actions">
-              <ha-icon-button
-                .label=${l('states.up')}
-                .path=${'M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z'}
-                ?disabled=${idx === 0}
-                @click=${() => this._moveState(idx, -1)}
-              ></ha-icon-button>
-              <ha-icon-button
-                .label=${l('states.down')}
-                .path=${'M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z'}
-                ?disabled=${idx === states.length - 1}
-                @click=${() => this._moveState(idx, 1)}
-              ></ha-icon-button>
-              <ha-icon-button
-                .label=${l('states.remove')}
-                .path=${'M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z'}
-                @click=${() => this._setStates(states.filter((_, i) => i !== idx))}
-              ></ha-icon-button>
-            </div>
-            <div class="grid2">
-              <ha-selector
-                .hass=${this.hass}
-                .label=${l('states.operator')}
-                .selector=${{ select: { mode: 'dropdown', options: OPERATORS } }}
-                .value=${s.operator || '=='}
-                @value-changed=${(e: CustomEvent) => {
-                  e.stopPropagation();
-                  this._updateState(idx, { operator: e.detail.value === '==' ? undefined : e.detail.value });
-                }}
-              ></ha-selector>
-              <ha-textfield
-                .label=${l('states.value')}
-                .value=${s.value === undefined ? '' : String(s.value)}
-                ?disabled=${s.operator === 'default'}
-                @change=${(e: Event) =>
-                  this._updateState(idx, { value: this._valueFromText((e.target as HTMLInputElement).value, s.value) })}
-              ></ha-textfield>
-            </div>
-            <div class="sub">${l('states.overrides')}</div>
-            <ha-form
-              .hass=${this.hass}
-              .data=${Object.fromEntries(
-                STATE_STRING_KEYS.map((k) => [k, typeof s[k] === 'string' ? s[k] : undefined]),
-              )}
-              .schema=${this._schemaFor(STATE_STRING_KEYS)}
-              .computeLabel=${(sc: any) => l(sc.name)}
-              @value-changed=${(e: CustomEvent) => {
-                e.stopPropagation();
-                const patch: Cfg = {};
-                for (const k of STATE_STRING_KEYS)
-                  if (typeof s[k] !== 'string' ? e.detail.value[k] !== undefined : e.detail.value[k] !== s[k])
-                    patch[k] = e.detail.value[k];
-                this._updateState(idx, patch);
-              }}
-            ></ha-form>
-            <div class="sub">${l('tab.styles')}</div>
-            <zapny-styles-editor
-              .hass=${this.hass}
-              .localize=${l}
-              .styles=${s.styles}
-              @value-changed=${(e: CustomEvent) => {
-                e.stopPropagation();
-                this._updateState(idx, { styles: e.detail.value });
-              }}
-            ></zapny-styles-editor>
-            ${Object.keys(other).length
-              ? html`<div class="sub">${l('states.other')}</div>
-                  <textarea
-                    class="yaml"
-                    .value=${yamlStringify(other)}
-                    @change=${(e: Event) =>
-                      this._stateOtherChanged(idx, otherKeys, (e.target as HTMLTextAreaElement).value)}
-                  ></textarea>`
-              : nothing}
-          </ha-expansion-panel>
-        `;
-      })}
-      <mwc-button @click=${() => this._setStates([...states, { value: '' }])}>${l('states.add')}</mwc-button>
-    `;
   }
 
   private _moveState(idx: number, dir: number): void {
-    const states = [...this._states()];
-    const j = idx + dir;
-    if (j < 0 || j >= states.length) return;
-    [states[idx], states[j]] = [states[j], states[idx]];
+    const states = [...(this._config.state as Cfg[])];
+    const [s] = states.splice(idx, 1);
+    states.splice(idx + dir, 0, s);
     this._setStates(states);
   }
 
-  private _stateOtherChanged(idx: number, oldKeys: string[], text: string): void {
-    try {
-      const parsed = (yamlParse(text) || {}) as Cfg;
-      const states = [...this._states()];
-      const s = { ...states[idx] };
-      oldKeys.forEach((k) => delete s[k]);
-      states[idx] = { ...s, ...parsed };
-      this._setStates(states);
-    } catch {
-      /* ignore invalid YAML while typing */
-    }
+  /** "15" and 15 differ for the card: strings are compared alphabetically, numbers by value. */
+  private _stateValue(text: string, orig: unknown, operator?: string): unknown {
+    if (typeof orig === 'boolean' && (text === 'true' || text === 'false')) return text === 'true';
+    return keepType(text, NUMERIC_OPERATORS.includes(operator || '==') ? 0 : orig);
   }
 
-  // ---------- advanced ----------
+  private _setOperator(idx: number, s: Cfg, op: string): void {
+    const patch: Cfg = { operator: op === '==' ? undefined : op };
+    if (op === 'default') patch.value = undefined;
+    else if (s.value === undefined) patch.value = '';
+    else if (typeof s.value === 'string') patch.value = this._stateValue(s.value, s.value, op);
+    this._patchState(idx, patch);
+  }
 
-  private _renderAdvanced(): TemplateResult {
-    const other: Cfg = {};
-    this._advancedKeys.forEach((k) => (other[k] = this._config[k]));
-    const text = this._yamlText ?? (Object.keys(other).length ? yamlStringify(other) : '');
+  private _renderStates(): TemplateResult {
+    const l = this._l;
+    if (!this._statesOk(this._config.state)) return html`<div class="note">${l('field.yaml')}</div>`;
+    const states = (this._config.state || []) as Cfg[];
     return html`
-      <div class="hint">${this._l('advanced.hint')}</div>
-      <textarea
-        class="yaml"
-        spellcheck="false"
-        .value=${text}
-        @input=${(e: Event) => {
-          this._yamlText = (e.target as HTMLTextAreaElement).value;
-        }}
-        @change=${(e: Event) => this._advancedChanged((e.target as HTMLTextAreaElement).value)}
-      ></textarea>
-      ${this._yamlError ? html`<div class="error">${this._l('advanced.invalid')}: ${this._yamlError}</div>` : nothing}
+      <div class="hint">${l('states.hint')}</div>
+      ${states.map((s, idx) => this._renderState(s, idx, states))}
+      <button type="button" class="add-btn" @click=${() => this._setStates([...states, { value: '' }])}>
+        ${l('states.add')}
+      </button>
     `;
   }
 
-  private _advancedChanged(text: string): void {
-    try {
-      const parsed = yamlParse(text);
-      if (parsed !== null && parsed !== undefined && (typeof parsed !== 'object' || Array.isArray(parsed))) {
-        throw new Error('expected a mapping');
-      }
-      this._yamlError = undefined;
-      const cfg = { ...this._config };
-      this._advancedKeys.forEach((k) => delete cfg[k]);
-      Object.assign(cfg, parsed || {});
-      this._yamlText = undefined;
-      this._commit(cfg);
-    } catch (e: any) {
-      this._yamlError = String(e?.message || e);
-    }
+  private _stateTitle(s: Cfg, idx: number): string {
+    const op = s.operator || '==';
+    const value = isTemplate(s.value) ? 'JS' : String(s.value ?? '');
+    const text = op === 'default' ? this._l('operator.default') : op === '==' ? value : `${op} ${value}`;
+    return `${idx + 1}. ${text || '…'}`;
   }
 
-  static styles = css`
-    :host {
-      display: block;
-    }
-    ha-expansion-panel {
-      display: block;
-      margin-bottom: 8px;
-    }
-    ha-expansion-panel > * {
-      margin-top: 8px;
-    }
-    .hint {
-      color: var(--secondary-text-color);
-      font-size: 12px;
-      margin: 8px 0;
-    }
-    .special {
-      border-left: 3px solid var(--warning-color, orange);
-      padding: 4px 8px;
-      margin: 8px 0;
-      font-size: 13px;
-      color: var(--secondary-text-color);
-    }
-    .error {
-      color: var(--error-color, red);
-      font-size: 13px;
-    }
-    .sub {
-      font-weight: 500;
-      margin: 12px 0 4px;
-    }
-    .grid2 {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      align-items: center;
-    }
-    .state-actions {
-      display: flex;
-      justify-content: flex-end;
-    }
-    textarea.yaml {
-      width: 100%;
-      box-sizing: border-box;
-      min-height: 140px;
-      font-family: var(--code-font-family, monospace);
-      font-size: 13px;
-      background: var(--code-editor-background-color, var(--card-background-color));
-      color: var(--primary-text-color);
-      border: 1px solid var(--divider-color);
-      border-radius: 4px;
-      padding: 8px;
-      resize: vertical;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-weight: 500;
-      margin: 0 0 12px;
-      padding-bottom: 8px;
-      border-bottom: 2px solid #ffb400;
-    }
-    .loading {
-      display: flex;
-      justify-content: center;
-      padding: 24px;
-    }
-  `;
+  private _renderState(s: Cfg, idx: number, states: Cfg[]): TemplateResult {
+    const l = this._l;
+    const op = s.operator || '==';
+    const set = (key: string) => (v: unknown) => this._patchState(idx, { [key]: v });
+    const visual = ['operator', 'value', ...STATE_FIELDS.filter((k) => fits(k, s[k]))];
+    if (s.styles === undefined || isPlainObject(s.styles)) visual.push('styles');
+    const other = omit(s, visual);
+    const button = (label: string, path: string, disabled: boolean, click: () => void): TemplateResult =>
+      html`<ha-icon-button .label=${l(label)} .path=${path} .disabled=${disabled} @click=${click}></ha-icon-button>`;
+    return html`
+      <ha-expansion-panel outlined .header=${this._stateTitle(s, idx)}>
+        <div class="state-actions">
+          ${button('states.up', 'M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z', idx === 0, () =>
+            this._moveState(idx, -1),
+          )}
+          ${button(
+            'states.down',
+            'M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z',
+            idx === states.length - 1,
+            () => this._moveState(idx, 1),
+          )}
+          ${button('states.remove', DELETE_PATH, false, () => this._setStates(states.filter((_, i) => i !== idx)))}
+        </div>
+        <div class="field">
+          <div class="field-head"><span>${l('states.operator')}</span></div>
+          <select
+            aria-label=${l('states.operator')}
+            @change=${(e: Event) => this._setOperator(idx, s, (e.target as HTMLSelectElement).value)}
+          >
+            ${OPERATORS.map((o) => html`<option value=${o} .selected=${o === op}>${l(`operator.${o}`)}</option>`)}
+          </select>
+        </div>
+        ${op === 'default'
+          ? nothing
+          : html`<div class="field">
+              <div class="field-head">
+                <span>${l('states.value')}</span>
+                ${op === 'regex' ? nothing : renderJsButton(s.value, set('value'), l)}
+              </div>
+              ${renderText(s.value, (v) => this._patchState(idx, { value: this._stateValue(v, s.value, op) }), {
+                label: l('states.value'),
+                multiline: op === 'template',
+              })}
+            </div>`}
+        <div class="sub">${l('states.overrides')}</div>
+        ${STATE_FIELDS.map((k) => this._field(k, s[k], set(k)))}
+        <div class="sub">${l('tab.styles')}</div>
+        ${visual.includes('styles')
+          ? html`<zapny-styles-editor
+              .localize=${l}
+              .styles=${s.styles}
+              .customFields=${this._customFieldNames(this._config.custom_fields, s.custom_fields)}
+              @value-changed=${(e: CustomEvent) => {
+                e.stopPropagation();
+                this._patchState(idx, { styles: e.detail.value });
+              }}
+            ></zapny-styles-editor>`
+          : html`<div class="note">${l('field.yaml')}</div>`}
+        <div class="sub">${l('states.other')}</div>
+        <zapny-yaml-field
+          .localize=${l}
+          .label=${l('states.other')}
+          .value=${other}
+          @value-changed=${(e: CustomEvent) => {
+            e.stopPropagation();
+            const next = [...states];
+            next[idx] = { ...omit(s, Object.keys(other)), ...(e.detail.value || {}) };
+            this._setStates(next);
+          }}
+        ></zapny-yaml-field>
+      </ha-expansion-panel>
+    `;
+  }
+
+  static styles = [
+    fieldStyles,
+    css`
+      :host {
+        display: block;
+      }
+      .sub {
+        margin: 16px 0 4px;
+        font-weight: 500;
+      }
+      .state-actions {
+        display: flex;
+        justify-content: flex-end;
+      }
+      .switch {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 36px;
+      }
+      .switch label {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        cursor: pointer;
+      }
+      .switch input {
+        width: 18px;
+        height: 18px;
+        margin: 0;
+        accent-color: var(--primary-color);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 500;
+        margin: 0 0 12px;
+        padding-bottom: 8px;
+        border-bottom: 2px solid #ffb400;
+      }
+    `,
+  ];
 }
 
 declare global {

@@ -1,0 +1,128 @@
+# Konfigurácie pôvodnej karty - po zmene `type` na custom:zapny-button-card musia fungovať rovnako.
+- type: custom:zapny-button-card
+  icon: mdi:white-balance-sunny
+  entity: switch.all_actuators
+  color_type: card
+  layout: vertical
+  show_icon: true
+  show_state: false
+  show_name: false
+  show_label: true
+  aspect_ratio: 1/1
+  name: Kúrenie
+  label: >
+    [[[ return states['climate.living_room_2'].attributes.current_temperature + '°C';  ]]]
+  state:
+    - value: 'on'
+      styles:
+        icon:
+          - animation:
+              - blink 3s linear infinite
+          - color: coral
+  styles:
+    card:
+      - border-radius: 5px
+      - padding: 5%
+      - background-color: black
+      - opacity: 70%
+    icon:
+      - color: white
+      - width: 80%
+      - opacity: 70%
+    name:
+      - color: white
+      - opacity: 70%
+    state:
+      - color: white
+      - font-size: 12px
+    label:
+      - font-size: 25px
+      - color: white
+      - opacity: 70%
+  tap_action:
+    action: navigate
+    navigation_path: /lovelace-basic/rooms-heating
+- type: custom:zapny-button-card
+  icon: |
+    [[[
+      if (entity.state === 'sunny') return 'mdi:weather-sunny';
+      if (entity.state === 'rainy') return 'mdi:weather-rainy';
+      else return 'mdi:weather-cloudy';
+    ]]]
+  color_type: card
+  layout: vertical
+  entity: weather.limbach
+  show_icon: true
+  show_state: false
+  show_name: false
+  show_label: true
+  label: |
+    [[[ return states['sensor.gw1100a_outdoor_temperature'].state + '°C';  ]]]
+  aspect_ratio: 1/1
+  name: Počasie
+  styles:
+    card:
+      - border-radius: 5px
+      - padding: 5%
+      - background-color: black
+      - opacity: 70%
+    icon:
+      - opacity: 70%
+      - color: |
+          [[[
+            if (entity.state === 'sunny') return 'yellow';
+            if (entity.state === 'rainy') return 'royalblue';
+            else return 'white';
+          ]]]
+      - width: 80%
+    label:
+      - font-size: 25px
+      - opacity: 70%
+  tap_action:
+    action: navigate
+    navigation_path: /lovelace-basic/weather
+- type: custom:zapny-button-card
+  icon: mdi:robot-mower-outline
+  color_type: card
+  layout: vertical
+  entity: lawn_mower.yard_yard_force_x50i
+  show_icon: true
+  show_state: false
+  show_label: true
+  show_name: false
+  aspect_ratio: 1/1
+  name: Shawn
+  label: |
+    [[[ return states['lawn_mower.yard_yard_force_x50i'].state; ]]]
+  state:
+    - value: mowing
+      styles:
+        icon:
+          - animation: blink 4s ease infinite
+          - color: orangered
+  styles:
+    label:
+      - color: white
+      - opacity: 70%
+      - font-size: 25px
+    card:
+      - border-radius: 5px
+      - padding: 5%
+      - background-color: black
+      - opacity: 70%
+    icon:
+      - color: white
+      - width: 80%
+  tap_action:
+    action: navigate
+    navigation_path: /lovelace-basic/lawnmower
+- type: custom:zapny-button-card
+  entity: switch.all_actuators
+  variables:
+    my_var: 5
+  tooltip: hello
+  hold_action:
+    action: javascript
+    javascript: "alert(1)"
+  tap_action:
+    action: toggle

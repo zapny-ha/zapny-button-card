@@ -1,0 +1,6 @@
+{
+  "name": "Zapny Button Card",
+  "render_readme": true,
+  "filename": "zapny-button-card.js",
+  "homeassistant": "2025.10.0"
+}

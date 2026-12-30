@@ -47,11 +47,12 @@ The **JS** button next to a field turns its value into a JavaScript template. An
 
 ## Installation
 
-### HACS
+### Marketplace
 
-1. In HACS, open **Custom repositories**.
-2. Add `https://github.com/zapny-ha/zapny-button-card` with the type **Dashboard**.
-3. Install **Zapny Button Card** and reload the browser page.
+1. Go to **Settings → Marketplace**, select **Add from link** and enter `https://github.com/zapny-ha/zapny-button-card`.
+2. Install **Zapny Button Card** and reload the browser page.
+
+On Home Assistant 2026.10 or older, add the same link in HACS under **Custom repositories**, type **Dashboard**.
 
 ### Manual
 

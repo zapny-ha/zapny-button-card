@@ -47,11 +47,12 @@ Tlačidlo **JS** pri poli prepne hodnotu na JavaScript šablónu. Čo editor nev
 
 ## Inštalácia
 
-### HACS
+### Marketplace
 
-1. V HACS otvorte **Custom repositories**.
-2. Pridajte `https://github.com/zapny-ha/zapny-button-card` s typom **Dashboard**.
-3. Nainštalujte **Zapny Button Card** a obnovte stránku prehliadača.
+1. Otvorte **Nastavenia → Marketplace**, zvoľte **Pridať z odkazu** a vložte `https://github.com/zapny-ha/zapny-button-card`.
+2. Nainštalujte **Zapny Button Card** a obnovte stránku prehliadača.
+
+V Home Assistante 2026.10 a staršom pridajte ten istý odkaz v HACS cez **Vlastné repozitáre**, typ **Dashboard**.
 
 ### Ručne
 
